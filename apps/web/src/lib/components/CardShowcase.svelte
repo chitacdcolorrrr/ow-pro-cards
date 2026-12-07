@@ -1,0 +1,519 @@
+<script lang="ts">
+  import type { PersonalImprintTag, PlayerCard } from "@ow-pro-cards/core";
+  import { ROLE_ICON_PATHS } from "../assets/brand-icons.js";
+  import {
+    STAT_SHORT_LABELS,
+    getHandleFontStyle,
+    getPrimaryHeroMaskUrl,
+    getV5TierTokens,
+  } from "../card-v5.js";
+  import {
+    EDITION_LABELS,
+    RARITY_META,
+    STAT_META,
+    formatHeroName,
+  } from "../format.js";
+  import { appStore } from "../store.svelte.js";
+  import CardBackTopoSvg from "./CardBackTopoSvg.svelte";
+  import CardStarSeaSvg from "./CardStarSeaSvg.svelte";
+
+  interface Props {
+    card: PlayerCard;
+    isNew?: boolean;
+    imprintTag?: PersonalImprintTag | null;
+    animateImprint?: boolean;
+    badgeNote?: string;
+    showQuickActions?: boolean;
+    onInspectFull?: () => void;
+  }
+
+  let {
+    card,
+    isNew = false,
+    imprintTag = null,
+    animateImprint = false,
+    badgeNote,
+    showQuickActions = true,
+    onInspectFull,
+  }: Props = $props();
+
+  const uid = $props.id();
+  let isFlipped = $state(false);
+  let selectedStatIdx = $state<number | null>(null);
+  let isTilting = $state(false);
+  let tiltTransform = $state("");
+  let sheenPx = $state("50%");
+  let sheenPy = $state("35%");
+
+  // Reset flip & stat focus cleanly whenever the inspected card switches
+  $effect(() => {
+    void card.id;
+    isFlipped = false;
+    selectedStatIdx = null;
+    tiltTransform = "";
+    isTilting = false;
+  });
+
+  const meta = $derived(RARITY_META[card.rarity]);
+  const roleIcon = $derived(ROLE_ICON_PATHS[card.primaryRole]);
+  const t = $derived(getV5TierTokens(card.rarity, false, card.teamColors[0]));
+  const heroMaskUrl = $derived(getPrimaryHeroMaskUrl(card.signatureHeroes));
+  const handleStyle = $derived(getHandleFontStyle(card.handle, "showcase"));
+  const isFav = $derived(appStore.committed.favorites.includes(card.id));
+
+  const rankInfo = $derived.by(() => {
+    const all = appStore.catalog?.cards ?? [];
+    if (all.length === 0) return { catalogNo: "001", total: 336, rank: 1, topPct: "1.0%" };
+    let idx = all.findIndex((c) => c.id === card.id);
+    if (idx < 0) idx = 0;
+    let higher = 0;
+    for (const c of all) {
+      if (c.ovr > card.ovr) higher += 1;
+    }
+    const rank = higher + 1;
+    const pct = Math.max(0.3, (rank / all.length) * 100);
+    return {
+      catalogNo: String(idx + 1).padStart(3, "0"),
+      total: all.length,
+      rank,
+      topPct: `${pct.toFixed(1)}%`,
+    };
+  });
+
+  const activeStatDetail = $derived.by(() => {
+    if (selectedStatIdx === null) return null;
+    const st = STAT_META[selectedStatIdx]!;
+    const val = card.stats[selectedStatIdx] ?? 0;
+    const all = appStore.catalog?.cards ?? [];
+    let belowOrEq = 0;
+    for (const c of all) {
+      if ((c.stats[selectedStatIdx] ?? 0) <= val) belowOrEq += 1;
+    }
+    const pct = all.length > 0 ? Math.round((belowOrEq / all.length) * 100) : 50;
+    return { name: st.name, val, pct, desc: st.desc };
+  });
+
+  const liquipediaUrl = $derived(
+    `https://liquipedia.net/overwatch/${encodeURIComponent(card.liquipediaSlug)}`,
+  );
+
+  const transomText = $derived(card.realName || card.subRole);
+  const footerLeft = $derived(
+    badgeNote ?? card.honors?.[0] ?? EDITION_LABELS[card.edition],
+  );
+  const backScoutNote = $derived(
+    card.scoutNote ??
+      `${card.handle} · ${card.teamName}（${card.seasonLabel}）${card.subRole} 档案，代表英雄 ${card.signatureHeroes.slice(0, 3).map(formatHeroName).join(" / ")}。`,
+  );
+
+  function isReducedMotion(): boolean {
+    if (typeof window === "undefined") return false;
+    return (
+      document.documentElement.dataset.reducedMotion === "true" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
+    );
+  }
+
+  function handlePointerMove(e: PointerEvent) {
+    if (isReducedMotion()) return;
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    const nx = (x - 0.5) * 2;
+    const ny = (y - 0.5) * 2;
+    isTilting = true;
+    sheenPx = `${(x * 100).toFixed(1)}%`;
+    sheenPy = `${(y * 100).toFixed(1)}%`;
+    const flipDeg = isFlipped ? 180 : 0;
+    tiltTransform = `rotateY(${(flipDeg + nx * 7.5).toFixed(2)}deg) rotateX(${(-ny * 7.5).toFixed(2)}deg)`;
+  }
+
+  function handlePointerLeave() {
+    isTilting = false;
+    sheenPx = "50%";
+    sheenPy = "35%";
+    tiltTransform = "";
+  }
+
+  function toggleFlip() {
+    isFlipped = !isFlipped;
+    isTilting = false;
+    tiltTransform = "";
+  }
+</script>
+
+<!-- Locked v5 310×465px (2:3) Interactive Collector Showcase Card (3D Tilt + Front/Back Flip) -->
+<article class="flex w-full max-w-[310px] flex-col items-center gap-2.5">
+  <div
+    role="presentation"
+    class={`v5-card-scene v5-card-interactive w-full ${isTilting ? "is-tilting" : ""}`}
+    style={`--px:${sheenPx};--py:${sheenPy};`}
+    onpointermove={handlePointerMove}
+    onpointerleave={handlePointerLeave}
+  >
+    <div
+      class={`v5-card-3d ${isFlipped ? "is-flipped" : ""}`}
+      style={tiltTransform ? `transform:${tiltTransform};` : undefined}
+    >
+      <!-- ================= FRONT FACE: 5:7.5 Master × Star-Sea × Hero Line-Art × D+C Nameplate ================= -->
+      <div class={`v5-card-face p-[6px] ${t.tierClass}`}>
+        <div class="v5-card-inner">
+          <div class="v5-micro-brush" aria-hidden="true"></div>
+          <div class="v5-static-luster" aria-hidden="true"></div>
+
+          {#if !t.isLight}
+            <div
+              class="pointer-events-none absolute inset-0"
+              style={`background:radial-gradient(circle at 10% 10%, ${t.spineColor}24 0%, transparent 40%);`}
+              aria-hidden="true"
+            ></div>
+          {/if}
+
+          <!-- Layers 1–3: Intricate Star-Sea + Official Hero Line-Art + Interactive 6-Axis Astrolabe -->
+          <CardStarSeaSvg
+            rarity={card.rarity}
+            stats={card.stats}
+            seed={card.patternSeed}
+            {heroMaskUrl}
+            handle={card.handle}
+            showStatLabels={true}
+            interactive={!isFlipped}
+            {selectedStatIdx}
+            onSelectStat={(idx) => (selectedStatIdx = selectedStatIdx === idx ? null : idx)}
+            uid={`cs-${uid}`}
+          />
+
+          <div class="v5-foil-sheen" aria-hidden="true"></div>
+
+          <!-- TOP CORNERS (pointer-events-none on container so astrolabe below remains cleanly clickable) -->
+          <div class="pointer-events-none relative z-10 flex items-start justify-between px-4 pt-3.5">
+            <div class="flex flex-col">
+              <span class={`font-display text-[48px] font-extrabold leading-[0.82] tracking-[-0.03em] ${t.inkClass}`}>
+                {card.ovr}
+              </span>
+              <div
+                class="mt-1 inline-flex items-center gap-1 font-mono-num text-[12px] font-bold leading-none tracking-wider"
+                style={`color:${t.subColor};`}
+              >
+                <svg
+                  viewBox={roleIcon.viewBox}
+                  class="h-3.5 w-3.5 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  {#each roleIcon.paths as d}
+                    <path {d} />
+                  {/each}
+                </svg>
+                <span>{roleIcon.shortLabel}</span>
+              </div>
+            </div>
+
+            <div class="flex flex-col items-end gap-1 text-right">
+              <span
+                class="inline-flex items-center gap-1 rounded-[4px] border px-2 py-0.5 font-mono-num text-[12px] font-bold leading-none tracking-widest"
+                style={`background:${t.stampBg};border-color:${t.stampBorder};color:${t.stampText};`}
+              >
+                <span aria-hidden="true">{meta.emblem}</span>
+                <span>{card.rarity}</span>
+              </span>
+              <span
+                class="mt-0.5 font-mono-num text-[11px] font-bold leading-none tracking-tight"
+                style={`color:${t.subColor};`}
+              >
+                {card.seasonLabel}
+              </span>
+              {#if isNew}
+                <span class="-rotate-2 rounded bg-[#DC2626] px-1.5 py-0.5 font-mono-num text-[11px] font-extrabold leading-none text-[#FFFFFF]">
+                  NEW!
+                </span>
+              {/if}
+              {#if imprintTag}
+                <span
+                  class={`rounded border border-[#FDE047]/80 bg-[#0B0E14]/92 px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none text-[#FDE047] ${
+                    animateImprint ? "anim-imprint-stamp" : "imprint-stamp"
+                  }`}
+                >
+                  {imprintTag}
+                </span>
+              {/if}
+            </div>
+          </div>
+
+          <!-- OPEN HERO & STAR-SEA STAGE -->
+          <div class="pointer-events-none min-h-0 flex-1"></div>
+
+          <!-- LOCKED v5 HYBRID D+C NAMEPLATE ON ONE SHARED HORIZONTAL RAIL (px-4 = 16px) -->
+          <div class="pointer-events-none relative z-10 px-4 pb-3 text-center">
+            <!-- 1. Edition D Full-Rail Open Corner-Lug Bracket framing Syne 800 Handle -->
+            <div class="v5-dc-bracket px-3 py-1">
+              <span
+                class="v5-dc-lug top-0 left-0 h-[8.5px] w-[8.5px]"
+                style={`border-top:1.35px solid ${t.ruleStrong};border-left:1.35px solid ${t.ruleStrong};`}
+                aria-hidden="true"
+              ></span>
+              <span
+                class="v5-dc-lug top-0 right-0 h-[8.5px] w-[8.5px]"
+                style={`border-top:1.35px solid ${t.ruleStrong};border-right:1.35px solid ${t.ruleStrong};`}
+                aria-hidden="true"
+              ></span>
+              <span
+                class="v5-dc-lug bottom-0 left-0 h-[8.5px] w-[8.5px]"
+                style={`border-bottom:1.35px solid ${t.ruleStrong};border-left:1.35px solid ${t.ruleStrong};`}
+                aria-hidden="true"
+              ></span>
+              <span
+                class="v5-dc-lug right-0 bottom-0 h-[8.5px] w-[8.5px]"
+                style={`border-bottom:1.35px solid ${t.ruleStrong};border-right:1.35px solid ${t.ruleStrong};`}
+                aria-hidden="true"
+              ></span>
+              <h2
+                class={`font-syne max-w-full truncate font-extrabold leading-[0.95] uppercase ${t.inkClass}`}
+                style={handleStyle}
+              >
+                {card.handle}
+              </h2>
+            </div>
+
+            <!-- 2. Edition D Centered Transom Beam aligned to exact left/right rail -->
+            <div class="mt-2 flex items-center gap-2">
+              <div class="flex min-w-[10px] flex-1 items-center" aria-hidden="true">
+                <span class="h-[5.5px] w-[1.5px] shrink-0" style={`background:${t.ruleStrong};`}></span>
+                <span class="h-px flex-1" style={`background:${t.rule};`}></span>
+              </div>
+              <div class="flex min-w-0 max-w-[82%] items-center gap-1.5">
+                <span
+                  class="font-grotesk truncate text-[12px] font-bold leading-tight tracking-[0.10em] uppercase"
+                  style={`color:${t.subColor};`}
+                >
+                  {transomText}
+                </span>
+                <span
+                  class="shrink-0 rounded-[2px] px-1.5 py-[1.5px] font-mono-num text-[11px] font-bold leading-none uppercase"
+                  style={`background:${t.cnSolidBg};color:${t.cnSolidInk};`}
+                >
+                  {card.country}
+                </span>
+              </div>
+              <div class="flex min-w-[10px] flex-1 items-center" aria-hidden="true">
+                <span class="h-px flex-1" style={`background:${t.rule};`}></span>
+                <span class="h-[5.5px] w-[1.5px] shrink-0" style={`background:${t.ruleStrong};`}></span>
+              </div>
+            </div>
+
+            <!-- 3. Edition C Full-Width Editorial Team Ribbon aligned to exact left/right rail -->
+            <div
+              class="mt-2 flex h-[27px] w-full items-stretch"
+              style={`background:${t.ribbonBg};border-top:1px solid ${t.rule};border-bottom:1px solid ${t.rule};border-right:1px solid ${t.rule};`}
+            >
+              <span class="w-[4px] shrink-0" style={`background:${t.spineColor};`} aria-hidden="true"></span>
+              <span
+                class="flex min-w-[28px] shrink-0 items-center justify-center px-1.5 font-grotesk text-[11px] font-bold leading-none uppercase"
+                style={`background:${t.oaBoxBg};color:${t.oaBoxInk};border-right:1px solid ${t.rule};`}
+              >
+                {#if card.teamCode === "OA"}
+                  <svg viewBox="0 0 18 18" class="h-3.5 w-3.5" fill="none" aria-hidden="true">
+                    <rect x="2.0" y="4.2" width="6.0" height="9.6" rx="1.6" stroke="currentColor" stroke-width="1.6" />
+                    <path d="M9.8 13.8 L12.8 4.2 L15.8 13.8 M10.7 11.1 H14.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" />
+                  </svg>
+                {:else}
+                  {card.teamCode}
+                {/if}
+              </span>
+              <div class="flex min-w-0 flex-1 items-center justify-between gap-2 px-2">
+                <span
+                  class="font-grotesk truncate text-[12px] font-bold leading-none tracking-[0.12em] uppercase"
+                  style={`color:${t.primary};`}
+                >
+                  {card.teamName}
+                </span>
+                <span
+                  class="shrink-0 font-mono-num text-[11px] font-bold leading-none uppercase"
+                  style={`color:${t.microColor};`}
+                >
+                  {card.era}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- MINIMAL ARCHIVE FOOTER (Aligned to exact px-4 rail) -->
+          <div
+            class="pointer-events-none relative z-10 flex items-center justify-between gap-2 px-4 pt-1.5 pb-2.5 font-mono-num text-[11px]"
+            style={`border-top:1px solid ${t.divider};color:${t.microColor};`}
+          >
+            <span class="truncate font-semibold">{footerLeft}</span>
+            <span class="shrink-0 whitespace-nowrap font-medium">
+              NO. {rankInfo.catalogNo} / {rankInfo.total}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= BACK FACE: Complex 22-Level Topographic Contours (260×390) ================= -->
+      <div class={`v5-card-face v5-card-back p-[6px] ${t.tierClass}`}>
+        <div class="v5-card-inner flex flex-col justify-between px-4 py-3.5">
+          <div class="v5-micro-brush" aria-hidden="true"></div>
+          <div class="v5-static-luster" aria-hidden="true"></div>
+
+          <CardBackTopoSvg seed={card.patternSeed} rarity={card.rarity} uid={`csb-${uid}`} />
+
+          <!-- Top Dossier Header -->
+          <div
+            class="relative z-10 flex items-start justify-between gap-2 border-b pb-2.5"
+            style={`border-color:${t.divider};`}
+          >
+            <div class="min-w-0">
+              <div class={`font-syne truncate text-[20px] font-extrabold leading-none tracking-[0.05em] uppercase ${t.inkClass}`}>
+                {card.handle}
+              </div>
+              <div
+                class="font-grotesk mt-1.5 truncate text-[11px] font-bold tracking-[0.05em] uppercase"
+                style={`color:${t.subColor};`}
+              >
+                {transomText} · {card.country} · {card.teamCode}
+              </div>
+            </div>
+            <div class="flex shrink-0 flex-col items-end">
+              <span
+                class="rounded border px-2 py-0.5 font-mono-num text-[11px] font-bold whitespace-nowrap"
+                style={`background:${t.stampBg};border-color:${t.stampBorder};color:${t.stampText};`}
+              >
+                {card.rarity} · {card.ovr}
+              </span>
+              <span class="mt-1 font-mono-num text-[11px]" style={`color:${t.microColor};`}>
+                {card.seasonLabel}
+              </span>
+            </div>
+          </div>
+
+          <!-- Six-Axis Ability Dossier (GPU scaleX stat bars — zero style:width) -->
+          <div
+            class="relative z-10 space-y-2 rounded-lg border p-3"
+            style={`background:${t.backPanelBg};border-color:${t.divider};`}
+          >
+            <div
+              class="flex items-center justify-between border-b pb-1.5 font-mono-num text-[11px] font-semibold"
+              style={`border-color:${t.divider};color:${t.microColor};`}
+            >
+              <span>六维能力档案</span>
+              <span>{card.subRole}</span>
+            </div>
+            {#each card.stats as val, idx (idx)}
+              <div class="flex items-center gap-2 text-[11px]">
+                <span class="w-8 shrink-0 font-medium" style={`color:${t.subColor};`}>
+                  {STAT_SHORT_LABELS[idx]}
+                </span>
+                <div
+                  class="h-[5px] flex-1 overflow-hidden rounded-full"
+                  style={`background:${t.barTrack};`}
+                >
+                  <div
+                    class="scale-bar h-full w-full rounded-full"
+                    style={`background:${t.barFill};transform:scaleX(${Math.max(0.08, Math.min(1, val / 100)).toFixed(3)});`}
+                  ></div>
+                </div>
+                <span
+                  class="w-6 text-right font-mono-num font-bold"
+                  style={`color:${t.primary};`}
+                >
+                  {val}
+                </span>
+              </div>
+            {/each}
+          </div>
+
+          <!-- Scout Note + Signature Heroes + Archive Serial -->
+          <div
+            class="relative z-10 space-y-2 rounded-lg border p-3 text-[11px]"
+            style={`background:${t.backPanelBg};border-color:${t.divider};`}
+          >
+            <div class="flex flex-wrap gap-1">
+              {#each card.signatureHeroes.slice(0, 3) as hero (hero)}
+                <span
+                  class="rounded px-1.5 py-0.5 font-mono-num text-[11px] font-bold"
+                  style={`background:${t.oaBoxBg};color:${t.oaBoxInk};`}
+                >
+                  {formatHeroName(hero)}
+                </span>
+              {/each}
+            </div>
+            <p class="leading-snug" style={`color:${t.subColor};`}>
+              {backScoutNote}
+            </p>
+            <div
+              class="flex items-center justify-between gap-2 border-t pt-1.5 font-mono-num text-[11px]"
+              style={`border-color:${t.divider};color:${t.microColor};`}
+            >
+              <span class="whitespace-nowrap">#{rankInfo.rank} · Top {rankInfo.topPct}</span>
+              <span class="shrink-0 whitespace-nowrap">NO.{rankInfo.catalogNo}/{rankInfo.total}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Stat Percentile Readout (when tapping any Star-Sea astrolabe axis) -->
+  {#if activeStatDetail && !isFlipped}
+    <p class="w-full rounded-lg border border-[#181B20]/14 bg-[#EFEAE0] px-2.5 py-1.5 text-center text-[11px] text-[#474D57]">
+      <strong class="text-[#181B20]">{activeStatDetail.name} {activeStatDetail.val}</strong>
+      （超全库 {activeStatDetail.pct}%）· {activeStatDetail.desc}
+    </p>
+  {/if}
+
+  <!-- Slim Collector Action Strip Below Card (100% .hit-target buttons) -->
+  <div class="flex w-full flex-wrap items-center justify-center gap-1.5">
+    <button
+      type="button"
+      onclick={toggleFlip}
+      aria-pressed={isFlipped}
+      class="hit-target inline-flex items-center gap-1.5 rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3 py-1 text-[11px] font-bold text-[#181B20] shadow-2xs transition hover:border-[#B84400]"
+    >
+      <span>{isFlipped ? "翻回正面（星海×英雄）" : "翻看卡背（22 级等高线）"}</span>
+    </button>
+
+    {#if showQuickActions}
+      <button
+        type="button"
+        onclick={() => appStore.toggleFavorite(card.id)}
+        aria-label={isFav ? `取消收藏 ${card.handle}` : `收藏 ${card.handle}`}
+        aria-pressed={isFav}
+        class={`hit-target inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+          isFav
+            ? "border-[#9A4D00] bg-[#FEF3C7] text-[#9A4D00]"
+            : "border-[#181B20]/18 bg-[#FFFFFF] text-[#181B20] hover:border-[#9A4D00]"
+        }`}
+      >
+        <span aria-hidden="true">{isFav ? "♥" : "♡"}</span>
+        <span>{isFav ? "已收藏" : "收藏"}</span>
+      </button>
+
+      {#if onInspectFull}
+        <button
+          type="button"
+          onclick={onInspectFull}
+          class="hit-target inline-flex items-center rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-bold text-[#474D57] transition hover:border-[#181B20] hover:text-[#181B20]"
+        >
+          档案详情
+        </button>
+      {:else}
+        <a
+          href={liquipediaUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`在 Liquipedia 查看 ${card.handle}`}
+          class="hit-target inline-flex items-center rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 font-mono-num text-[11px] font-bold text-[#474D57] no-underline transition hover:border-[#181B20] hover:text-[#181B20]"
+        >
+          Wiki ↗
+        </a>
+      {/if}
+    {/if}
+  </div>
+</article>

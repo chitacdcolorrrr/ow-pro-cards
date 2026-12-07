@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import {
+    DEFAULT_PACK_DEFINITIONS,
     PERSONAL_IMPRINT_TAGS,
     RARITY_ORDER,
     ULT_CHARGE_MAX,
@@ -17,12 +18,115 @@
     getAccessibleBadgePair,
   } from "../format.js";
   import { appStore } from "../store.svelte.js";
+  import CardBackTopoSvg from "./CardBackTopoSvg.svelte";
   import CardFace from "./CardFace.svelte";
+  import CardShowcase from "./CardShowcase.svelte";
 
   const fsm = $derived(appStore.fsm);
   const committed = $derived(appStore.committed);
   const catalog = $derived(appStore.catalog);
   const features = $derived(appStore.features);
+
+  const activePackName = $derived.by(() => {
+    const pid = fsm.batch?.packId ?? committed.selectedPackId;
+    return DEFAULT_PACK_DEFINITIONS.find((p) => p.id === pid)?.name ?? "守望全明星基础包";
+  });
+
+  // =========================================================================
+  // Single-Card Sequential Spotlight Cursor (One Card at a Time, Zero Clutter)
+  // =========================================================================
+  let viewPos = $state(0);
+  let lastBatchId = $state<string | null>(null);
+  let lastRevealedCount = $state(0);
+
+  $effect(() => {
+    const batch = fsm.batch;
+    const bid = batch?.batchId ?? null;
+    if (bid !== lastBatchId) {
+      lastBatchId = bid;
+      viewPos = 0;
+      lastRevealedCount = 0;
+    }
+    // Sync cursor when Space key or slow-roll flips a card
+    if (batch && fsm.state === "REVEALING") {
+      if (appStore.activeSlowRoll) {
+        const srPos = batch.highlightIndices.indexOf(appStore.activeSlowRoll.cardIndex);
+        if (srPos >= 0) viewPos = srPos;
+      } else {
+        const revCount = fsm.presented.revealedCardIndices.length;
+        if (revCount > lastRevealedCount) {
+          const newestCardIdx = fsm.presented.revealedCardIndices[revCount - 1];
+          const newestPos =
+            newestCardIdx !== undefined ? batch.highlightIndices.indexOf(newestCardIdx) : -1;
+          if (newestPos >= 0) viewPos = newestPos;
+        }
+        lastRevealedCount = revCount;
+      }
+    }
+  });
+
+  const currentFocusCardIndex = $derived.by<number | null>(() => {
+    const batch = fsm.batch;
+    if (!batch || batch.highlightIndices.length === 0) return null;
+    const safePos = Math.min(viewPos, batch.highlightIndices.length - 1);
+    return batch.highlightIndices[safePos] ?? null;
+  });
+
+  const currentRecord = $derived.by<DrawnCardRecord | null>(() => {
+    if (!fsm.batch || currentFocusCardIndex === null) return null;
+    return fsm.batch.cards[currentFocusCardIndex] ?? null;
+  });
+
+  const isCurrentRevealed = $derived(
+    currentFocusCardIndex !== null && Boolean(fsm.revealedMask[currentFocusCardIndex]),
+  );
+
+  // Real-time zero-spoiler XP gained from ONLY already-flipped cards
+  const revealedXpSoFar = $derived.by(() => {
+    const batch = fsm.batch;
+    if (!batch) return 0;
+    let sum = 0;
+    for (const idx of fsm.presented.revealedCardIndices) {
+      sum += batch.cards[idx]?.deltaXp ?? 0;
+    }
+    return sum;
+  });
+
+  const nextUnflippedPos = $derived.by<number | null>(() => {
+    const batch = fsm.batch;
+    if (!batch) return null;
+    const total = batch.highlightIndices.length;
+    for (let offset = 1; offset <= total; offset++) {
+      const pos = (viewPos + offset) % total;
+      const idx = batch.highlightIndices[pos];
+      if (idx !== undefined && !fsm.revealedMask[idx]) return pos;
+    }
+    return null;
+  });
+
+  function handleNextOrFlip(): void {
+    const batch = fsm.batch;
+    if (!batch || fsm.state !== "REVEALING") return;
+    if (appStore.activeSlowRoll) {
+      appStore.completeActiveSlowRollImmediately();
+      return;
+    }
+    if (currentFocusCardIndex !== null && !fsm.revealedMask[currentFocusCardIndex]) {
+      clearCardBackHover();
+      appStore.flipFocusCard(currentFocusCardIndex, true);
+      return;
+    }
+    if (nextUnflippedPos !== null) {
+      const targetIdx = batch.highlightIndices[nextUnflippedPos];
+      viewPos = nextUnflippedPos;
+      if (targetIdx !== undefined) {
+        clearCardBackHover();
+        appStore.flipFocusCard(targetIdx, true);
+      }
+      return;
+    }
+    appStore.flipNextFocusCard();
+  }
 
   // =========================================================================
   // S2 Card-Back Hover / Focus / Long-Press 120ms Shimmer (M08)
@@ -47,7 +151,7 @@
   }
 
   // =========================================================================
-  // S3 CLIMAX_HOLD Single-Card 220% Holo Tilt (M12) & 1-Sec Sacralization (M13)
+  // S3 Single-Card 3D Holo Tilt (M12) & 1-Sec Sacralization (M13)
   // =========================================================================
   let holoStageEl = $state<HTMLDivElement | null>(null);
   let isTrackingTilt = $state(false);
@@ -86,7 +190,6 @@
     }
   });
 
-  // Trigger +160ms non-blocking sacralization bar appearance when entering CLIMAX_HOLD
   $effect(() => {
     const active = fsm.state === "CLIMAX_HOLD" && climaxRecord !== null;
     imprintMenuOpen = false;
@@ -103,7 +206,6 @@
     }
   });
 
-  // Optional gyroscope tilt (ONLY if user explicitly enabled in Settings!)
   $effect(() => {
     if (
       fsm.state !== "CLIMAX_HOLD" ||
@@ -166,7 +268,7 @@
   }
 
   // =========================================================================
-  // S5 3-Tier Progressive-Clue Scouting Blitz (EffectController-managed, V-F11)
+  // S5 3-Tier Progressive-Clue Scouting Blitz (EffectController-managed)
   // =========================================================================
   const blitzEffects = new EffectController();
   let blitzStep = $state(0);
@@ -188,12 +290,10 @@
     const session = appStore.blitzSession;
     if (!session) return;
 
-    // 800ms non-anxious read lock (prevents mindless spam clicking)
     blitzEffects.schedule(() => {
       blitzReadLocked = false;
     }, session.minReadLockMs);
 
-    // +2.5s auto-reveal Tier 2 (team/season/honors)
     blitzEffects.schedule(() => {
       if (blitzFeedback || !appStore.blitzSession) return;
       if (blitzClueTier < 2) {
@@ -202,7 +302,6 @@
       }
     }, 2500);
 
-    // +5.0s auto-reveal Tier 3 (6-axis radar + redacted scout note)
     blitzEffects.schedule(() => {
       if (blitzFeedback || !appStore.blitzSession) return;
       if (blitzClueTier < 3) {
@@ -272,7 +371,6 @@
 
     appStore.playBlitzAnswerSound(correct, snipeBonus);
     blitzEffects.reset();
-    // 1,000ms skippable post-answer learning window (EffectController-guarded!)
     blitzEffects.schedule(() => {
       advanceBlitzAfterFeedback(nextAnswers);
     }, appStore.isReducedMotion() ? 650 : 1200);
@@ -291,7 +389,6 @@
       .join(" ");
   }
 
-  // Ordered summary cards (highlights first for multi-open scannability)
   const summaryCards = $derived.by<DrawnCardRecord[]>(() => {
     const batch = fsm.batch;
     if (!batch) return [];
@@ -302,7 +399,6 @@
     return [...highlights, ...rest];
   });
 
-  // S8 Golden Closure Peak Card (session peak -> highest owned catalog card fallback)
   const goldenShowcaseCard = $derived.by<PlayerCard | null>(() => {
     if (appStore.sessionPeakCard) return appStore.sessionPeakCard;
     if (!catalog) return null;
@@ -326,13 +422,13 @@
     fsm.state === "IDLE" &&
       !appStore.ultDraft &&
       !appStore.blitzSession &&
-      (appStore.goldenShowcaseActive || appStore.getTotalPackCount() === 0),
+      appStore.goldenShowcaseActive,
   );
 
   const BLITZ_TIER_LABELS = {
-    gold: { badge: "黄金轮 · 1–3 轮", desc: "固定 +1 基础包 · +20% 充能 · -3m 补给加速" },
-    master: { badge: "大师轮 · 4–6 轮", desc: "4 题进阶 · 固定 +1 基础包 · +15% 充能 · -2m 补给" },
-    free_practice: { badge: "自由练习 · 7+ 轮", desc: "轻度练习 · 固定 +40 粉尘 · +10% 充能" },
+    gold: { badge: "黄金轮 · 1–3 轮", desc: "+1 基础包 · +20% 充能 · -3m 加速" },
+    master: { badge: "大师轮 · 4–6 轮", desc: "+1 基础包 · +15% 充能 · -2m 加速" },
+    free_practice: { badge: "自由练习 · 7+ 轮", desc: "+40 粉尘 · +10% 充能" },
   } as const;
 
   const SET_FIT_STYLE = {
@@ -351,42 +447,32 @@
   });
 </script>
 
-<!-- S7: Face-Up Persistent Ult Draft (3-Pick-1 SR+ with physically docked Set-Fit hanger tags) -->
+<!-- S7: Ult Draft (3-Pick-1 SR+ Spotlight — clean, no heavy wrapper) -->
 {#if appStore.ultDraft && catalog}
-  <div class="rounded-2xl border-2 border-[#B84400] bg-[#FFFFFF] p-4 shadow-lg">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+  <div class="mx-auto flex w-full max-w-[780px] flex-col items-center gap-5 px-4 py-6">
+    <div class="flex w-full items-center justify-between gap-2">
       <div>
-        <span class="rounded bg-[#B84400] px-2 py-0.5 font-mono-num text-[11px] font-bold text-[#FFFFFF]">
-          ULTIMATE DRAFT · 明牌 3 选 1
-        </span>
-        <h2 class="mt-1 text-base font-bold text-[#181B20]">
-          终极技能已充能完毕：明牌择优收入 1 名 SR+ 职业选手
-        </h2>
-        <p class="text-xs text-[#474D57]">
-          SSR/UR 权重 ×1.5 且计入双轨保底（暂缓选择将保留此 3 人候选池，下次直接续选）。
-        </p>
+        <h2 class="text-lg font-extrabold text-[#181B20]">终极选秀 · 3 选 1 收入职业选手</h2>
+        <p class="mt-0.5 text-xs text-[#555C66]">保底 SR+ 且计入双轨保底，暂缓将保留此候选池</p>
       </div>
       <button
         type="button"
         onclick={() => appStore.deferUltDraft()}
-        class="hit-target rounded-lg border border-[#181B20]/18 px-3 py-1.5 text-xs font-semibold text-[#474D57] hover:bg-[#EAE5DA]"
+        class="hit-target rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-4 py-1.5 text-xs font-bold text-[#474D57] hover:border-[#181B20]"
       >
         暂缓选择
       </button>
     </div>
 
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div class="grid w-full grid-cols-1 gap-4 sm:grid-cols-3">
       {#each appStore.ultDraft.choices as card, idx (card.id)}
         {@const fitTag = computeUltSetFitTag(card, committed, catalog, appStore.folios)}
-        <div class="flex flex-col">
-          <!-- Physically docked Set-Fit strategy hanger tag (-mb-1.5) -->
-          <div class="relative z-10 -mb-1.5 flex justify-center px-2">
-            <span
-              class={`rounded-t-lg px-2.5 py-0.5 font-mono-num text-[11px] font-bold shadow-xs ${SET_FIT_STYLE[fitTag.kind]}`}
-            >
-              {fitTag.label}
-            </span>
-          </div>
+        <div class="flex flex-col items-center gap-2">
+          <span
+            class={`rounded-full px-2.5 py-0.5 font-mono-num text-[11px] font-bold ${SET_FIT_STYLE[fitTag.kind]}`}
+          >
+            {fitTag.label}
+          </span>
           <CardFace
             {card}
             isNew={(committed.collection[card.id] ?? 0) === 0}
@@ -397,7 +483,7 @@
           <button
             type="button"
             onclick={() => appStore.claimUltDraft(idx as 0 | 1 | 2)}
-            class="hit-target mt-2 rounded-lg bg-[#181B20] py-2 text-xs font-bold text-[#F5F2EB] transition hover:bg-[#B84400]"
+            class="hit-target w-full rounded-full bg-[#181B20] py-2 text-xs font-bold text-[#F5F2EB] transition hover:bg-[#B84400]"
           >
             收入 {card.handle}
           </button>
@@ -407,7 +493,7 @@
   </div>
 {/if}
 
-<!-- S5: 3-Tier Progressive-Clue Scouting Blitz (<=560px single-screen dossier, ZERO rarity labels, warm taupe wrong!) -->
+<!-- S5: 3-Tier Progressive-Clue Scouting Blitz (ZERO rarity labels) -->
 {#if appStore.blitzSession}
   {@const session = appStore.blitzSession}
   {@const q = session.questions[blitzStep]}
@@ -415,56 +501,38 @@
   {#if q}
     {@const teamBadge = getAccessibleBadgePair(q.clues.tier2.teamColors[0])}
     {@const isTargetWishlisted = committed.wishlistCardIds.includes(q.targetCardId)}
-    <div class="rounded-2xl border-2 border-[#181B20] bg-[#FFFFFF] p-3.5 shadow-lg sm:p-4">
-      <!-- Top header + Soft PR tier + 800ms read-lock bar -->
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#181B20]/10 pb-2.5">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="rounded bg-[#181B20] px-2 py-0.5 font-mono-num text-[11px] font-bold text-[#F06A00]">
-              {tierMeta.badge} · 第 {blitzStep + 1}/{session.questions.length} 题
-            </span>
-            <span class="font-mono-num text-[11px] text-[#555C66]">
-              {tierMeta.desc}
-            </span>
-          </div>
-          <h2 class="mt-1 text-sm font-bold text-[#181B20] sm:text-base">
-            根据机密球探线索，辨认这位守望先锋职业选手
+    <div class="mx-auto my-4 w-full max-w-[600px] rounded-2xl border border-[#181B20]/18 bg-[#FFFFFF] p-4 shadow-md sm:p-5">
+      <div class="flex items-center justify-between gap-2 border-b border-[#181B20]/10 pb-3">
+        <div>
+          <span class="font-mono-num text-[11px] font-bold text-[#B84400]">
+            {tierMeta.badge} · 第 {blitzStep + 1}/{session.questions.length} 题
+          </span>
+          <h2 class="mt-0.5 text-base font-extrabold text-[#181B20]">
+            根据线索辨认职业选手
           </h2>
         </div>
-
         <button
           type="button"
           onclick={() => (appStore.blitzSession = null)}
-          class="hit-target rounded-lg border border-[#181B20]/18 px-3 py-1.5 text-xs font-semibold text-[#474D57] hover:bg-[#EAE5DA]"
+          class="hit-target rounded-full border border-[#181B20]/18 px-3.5 py-1.5 text-xs font-bold text-[#474D57] hover:bg-[#EAE5DA]"
         >
-          退出速判
+          退出
         </button>
       </div>
 
-      <!-- Fixed-height 3-tier classified dossier (CLS = 0) -->
-      <div class="mt-2.5 flex flex-col gap-1.5">
-        <!-- Tier 1 (0.0s): Era, Region, Role/SubRole, Signature Heroes -->
-        <div class="flex min-h-[52px] flex-wrap items-center justify-between gap-2 rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] px-3 py-2 text-xs">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="rounded bg-[#181B20] px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-[#F5F2EB]">
-              线索 1
-            </span>
-            <span class="font-mono-num font-bold text-[#181B20]">
-              {q.clues.tier1.era} · {q.clues.tier1.region} · {q.clues.tier1.subRole}
-            </span>
-          </div>
+      <div class="mt-3 flex flex-col gap-2">
+        <div class="flex min-h-[48px] flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F3EFE6] px-3 py-2 text-xs">
+          <span class="font-mono-num font-bold text-[#181B20]">
+            {q.clues.tier1.era} · {q.clues.tier1.region} · {q.clues.tier1.subRole}
+          </span>
           <span class="font-mono-num text-[11px] font-semibold text-[#474D57]">
-            招牌：{q.clues.tier1.signatureHeroes.join(" / ")}
+            {q.clues.tier1.signatureHeroes.join(" / ")}
           </span>
         </div>
 
-        <!-- Tier 2 (+2.5s): Team, Season, Honors -->
-        <div class="flex min-h-[52px] items-center justify-between gap-2 rounded-xl border border-[#181B20]/14 bg-[#FAF7F2] px-3 py-2 text-xs">
+        <div class="flex min-h-[48px] items-center justify-between gap-2 rounded-xl bg-[#FAF7F2] px-3 py-2 text-xs">
           {#if blitzClueTier >= 2 || blitzFeedback}
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="rounded bg-[#474D57] px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-[#FFFFFF]">
-                线索 2
-              </span>
               <span
                 class="rounded px-1.5 py-0.5 font-mono-num text-[11px] font-extrabold"
                 style={`background-color:${teamBadge.bg};color:${teamBadge.fg};`}
@@ -480,57 +548,44 @@
             </div>
           {:else}
             <span class="font-mono-num text-[11px] text-[#555C66]">
-              线索 2（战队与履历）将在 2.5s 自动解密 · 首层答对享狙击加分
+              战队与履历线索即将揭晓...
             </span>
             <button
               type="button"
               onclick={revealNextBlitzClue}
-              class="hit-target shrink-0 rounded-md border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-semibold text-[#181B20] hover:border-[#B84400]"
+              class="hit-target shrink-0 rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3 py-1 text-[11px] font-semibold text-[#181B20]"
             >
-              提前展开
+              展开线索
             </button>
           {/if}
         </div>
 
-        <!-- Tier 3 (+5.0s): Mini-radar + Redacted Scout Note -->
-        <div class="flex min-h-[72px] items-center justify-between gap-2.5 rounded-xl border border-[#181B20]/14 bg-[#FAF7F2] px-3 py-2 text-xs">
+        <div class="flex min-h-[68px] items-center justify-between gap-2.5 rounded-xl bg-[#FAF7F2] px-3 py-2 text-xs">
           {#if blitzClueTier >= 3 || blitzFeedback}
             <svg viewBox="0 0 72 72" class="h-14 w-14 shrink-0" aria-hidden="true">
-              <polygon
-                points="36,8 60.2,22 60.2,50 36,64 11.8,50 11.8,22"
-                fill="none"
-                stroke="rgba(24,27,32,0.16)"
-                stroke-width="1"
-              />
-              <polygon
-                points={buildBlitzRadarPoints(q.clues.tier3.stats)}
-                fill="rgba(184,68,0,0.18)"
-                stroke="#B84400"
-                stroke-width="1.6"
-              />
+              <polygon points="36,8 60.2,22 60.2,50 36,64 11.8,50 11.8,22" fill="none" stroke="rgba(24,27,32,0.16)" stroke-width="1" />
+              <polygon points={buildBlitzRadarPoints(q.clues.tier3.stats)} fill="rgba(184,68,0,0.18)" stroke="#B84400" stroke-width="1.6" />
             </svg>
             <p class="min-w-0 flex-1 text-xs leading-snug text-[#474D57]">
-              <strong class="text-[#181B20]">脱敏考据：</strong>{q.clues.tier3.redactedScoutNote}
+              {q.clues.tier3.redactedScoutNote}
             </p>
           {:else}
-            <span class="font-mono-num text-[11px] text-[#555C66]">
-              线索 3（六维轮廓与脱敏球探简评）将于 5.0s 展开
-            </span>
+            <span class="font-mono-num text-[11px] text-[#555C66]">六维与球探简评将于 5 秒展开</span>
             {#if blitzClueTier === 2}
               <button
                 type="button"
                 onclick={revealNextBlitzClue}
-                class="hit-target shrink-0 rounded-md border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-semibold text-[#181B20] hover:border-[#B84400]"
+                class="hit-target shrink-0 rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3 py-1 text-[11px] font-semibold text-[#181B20]"
               >
-                提前展开
+                展开
               </button>
             {/if}
           {/if}
         </div>
       </div>
 
-      <!-- 2x2 Options Grid (ZERO rarity labels or rarity colors! V-F4 / F7) -->
-      <div class="mt-2.5 grid grid-cols-2 gap-2">
+      <!-- 2x2 Options Grid (ZERO rarity labels or rarity colors!) -->
+      <div class="mt-3 grid grid-cols-2 gap-2">
         {#each q.options as opt, idx (opt.cardId)}
           {@const isChosen = blitzFeedback?.chosenIndex === idx}
           {@const isCorrectOpt = q.correctOptionIndex === idx}
@@ -544,17 +599,15 @@
                   ? "border-[#047857] bg-[#ECFDF5] text-[#047857]"
                   : isChosen
                     ? "border-[#8C6D56] bg-[#F5EFEA] text-[#6B4F3B]"
-                    : "border-[#181B20]/12 bg-[#F5F2EB] text-[#555C66]"
+                    : "border-[#181B20]/12 bg-[#F3EFE6] text-[#555C66]"
                 : blitzReadLocked
-                  ? "cursor-wait border-[#181B20]/12 bg-[#F5F2EB] opacity-75"
-                  : "border-[#181B20]/18 bg-[#F5F2EB] text-[#181B20] hover:border-[#B84400] hover:bg-[#FFFFFF]"
+                  ? "cursor-wait border-[#181B20]/12 bg-[#F3EFE6] opacity-75"
+                  : "border-[#181B20]/16 bg-[#F3EFE6] text-[#181B20] hover:border-[#B84400] hover:bg-[#FFFFFF]"
             }`}
           >
             <div class="flex items-center justify-between gap-1">
               <span class="truncate text-sm font-extrabold">{opt.handle}</span>
-              <span class="shrink-0 font-mono-num text-[11px] font-semibold text-[#555C66]">
-                {opt.country}
-              </span>
+              <span class="shrink-0 font-mono-num text-[11px] font-semibold text-[#555C66]">{opt.country}</span>
             </div>
             <span class="font-mono-num text-[11px] text-[#474D57]">
               {opt.era} · {ROLE_LABELS[opt.primaryRole]}
@@ -563,10 +616,9 @@
         {/each}
       </div>
 
-      <!-- Post-answer non-shaming learning bar + 1-click Wishlist + Skip -->
       {#if blitzFeedback}
         <div
-          class={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+          class={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
             blitzFeedback.correct
               ? "border-[#047857]/35 bg-[#ECFDF5] text-[#047857]"
               : "border-[#8C6D56]/45 bg-[#F5EFEA] text-[#6B4F3B]"
@@ -578,7 +630,7 @@
                 ? blitzFeedback.snipeBonus
                   ? "首层精准狙击 ✓"
                   : "判断准确 ✓"
-                : `档案核对：本题选手为 ${q.targetHandle}`}
+                : `正确答案：${q.targetHandle}`}
             </strong>
             <p class="mt-0.5 text-[11px] leading-snug text-[#474D57]">{blitzFeedback.scoutNote}</p>
           </div>
@@ -586,385 +638,431 @@
             <button
               type="button"
               onclick={() => appStore.toggleWishlist(q.targetCardId)}
-              class="hit-target rounded-lg border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-bold text-[#9A4D00] hover:border-[#B84400]"
+              class="hit-target rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3 py-1 text-[11px] font-bold text-[#9A4D00]"
             >
               {isTargetWishlisted ? "★ 已在心愿" : "☆ 加心愿"}
             </button>
             <button
               type="button"
               onclick={() => advanceBlitzAfterFeedback(blitzAnswers)}
-              class="hit-target rounded-lg bg-[#181B20] px-2.5 py-1 text-[11px] font-bold text-[#F5F2EB]"
+              class="hit-target rounded-full bg-[#181B20] px-3.5 py-1 text-[11px] font-bold text-[#F5F2EB]"
             >
               {blitzStep + 1 < session.questions.length ? "下一题 →" : "结算 →"}
             </button>
           </div>
         </div>
-      {:else if blitzReadLocked}
-        <p class="mt-2 text-center font-mono-num text-[11px] text-[#555C66]">
-          正在核验首层档案线索...
-        </p>
       {/if}
     </div>
   {/if}
 {/if}
 
-<!-- S2: REVEALING Stage (100% Anonymous Card Backs + M08 5-Tier Shimmer + M10/M11 Slow-Roll) -->
-{#if fsm.state === "REVEALING" && fsm.batch}
+<!-- =========================================================================
+     S2: PURE SINGLE-CARD SEQUENTIAL REVEAL STAGE (Apex Cards / 100B Cards)
+     Zero chrome, zero explanations, ONE full card in the middle of the table!
+     ========================================================================= -->
+{#if fsm.state === "REVEALING" && fsm.batch && currentFocusCardIndex !== null && currentRecord}
   {@const batch = fsm.batch}
-  <div class="flex flex-col gap-4 rounded-2xl border border-[#181B20]/16 bg-[#FFFFFF] p-4 shadow-sm sm:p-5">
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#181B20]/10 pb-3">
-      <div>
-        <span class="font-mono-num text-[11px] font-bold tracking-wider text-[#B84400]">
-          {batch.cardsDrawn >= 6
-            ? `批量开包聚焦 · ${batch.batchPacks} 包共 ${batch.cardsDrawn} 张（先揭晓 ${batch.highlightIndices.length} 张高光）`
-            : `开包揭晓 · 共 ${batch.cardsDrawn} 张球星卡`}
-        </span>
-        <h2 class="text-base font-bold text-[#181B20]">
-          悬停或长按探查微光，点按翻开卡片（Space 翻下一张）
-        </h2>
+  {@const totalFocus = batch.highlightIndices.length}
+  {@const slowRoll = appStore.activeSlowRoll?.cardIndex === currentFocusCardIndex ? appStore.activeSlowRoll : null}
+  {@const cardKey = `${batch.batchId}_${currentFocusCardIndex}`}
+
+  <div class="flex min-h-[100dvh] w-full flex-col items-center justify-between px-4 py-4 sm:px-8 sm:py-6">
+    <!-- Top Corner Minimal Status Strip (Pack name + dots on left | live XP + Skip on right) -->
+    <div class="flex w-full max-w-[1040px] items-start justify-between gap-3">
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center gap-2 text-xs font-extrabold text-[#181B20]">
+          <span>{activePackName}</span>
+          {#if batch.batchPacks > 1}
+            <span class="font-mono-num text-[#555C66]">×{batch.batchPacks}</span>
+          {/if}
+        </div>
+        <!-- Clean sequence progress dots -->
+        <div class="flex items-center gap-1" aria-label={`第 ${viewPos + 1} 张，共 ${totalFocus} 张`}>
+          {#each batch.highlightIndices as cIdx, pIdx (cIdx)}
+            {@const done = Boolean(fsm.revealedMask[cIdx])}
+            <span
+              class={`h-1.5 rounded-full transition-all ${
+                pIdx === viewPos
+                  ? "w-4 bg-[#181B20]"
+                  : done
+                    ? "w-1.5 bg-[#181B20]/55"
+                    : "w-1.5 bg-[#181B20]/20"
+              }`}
+              aria-hidden="true"
+            ></span>
+          {/each}
+        </div>
       </div>
 
+      <div class="flex items-center gap-2">
+        {#if revealedXpSoFar > 0}
+          <span class="rounded-full bg-[#181B20] px-3 py-1 font-mono-num text-xs font-bold text-[#F5F2EB] shadow-xs">
+            +{revealedXpSoFar} XP
+          </span>
+        {/if}
+        <button
+          type="button"
+          onclick={() => appStore.skipReveal()}
+          class="hit-target rounded-full border border-[#181B20]/16 bg-[#FFFFFF]/92 px-3.5 py-1.5 text-xs font-bold text-[#181B20] shadow-2xs transition hover:bg-[#181B20] hover:text-[#F5F2EB]"
+        >
+          全部跳过
+        </button>
+      </div>
+    </div>
+
+    <!-- CENTER SPOTLIGHT: Strictly ONE Card on the Clean Paper Tabletop -->
+    <div class="my-4 flex w-full flex-col items-center justify-center">
+      {#if isCurrentRevealed}
+        {#key currentRecord.cardId + "_" + currentFocusCardIndex}
+          <div class="anim-card-enter flex w-full justify-center">
+            <CardShowcase
+              card={currentRecord.card}
+              isNew={currentRecord.isNew}
+              imprintTag={committed.cardImprints[currentRecord.cardId] ?? null}
+              badgeNote={
+                currentRecord.triggeredPity !== "none"
+                  ? currentRecord.triggeredPity === "starter_guarantee"
+                    ? "新手保底"
+                    : "保底触发"
+                  : currentRecord.deltaDust > 0
+                    ? `+${currentRecord.deltaDust} 尘`
+                    : undefined
+              }
+              onInspectFull={() => appStore.openModal({ kind: "card", card: currentRecord.card })}
+            />
+          </div>
+        {/key}
+      {:else if slowRoll}
+        <!-- M10 Slow-Roll / M11 Honest 18% Overload Fracture on Single Spotlight Card -->
+        {@const showPurpleMask = slowRoll.isOverload && !slowRoll.overloadCracked}
+        {@const targetMeta = RARITY_META[currentRecord.card.rarity]}
+        <button
+          type="button"
+          onclick={() => appStore.completeActiveSlowRollImmediately()}
+          style={`border-color:${showPurpleMask ? "#7E22CE" : targetMeta.borderColor};`}
+          class={`hit-target foil-pack-surface relative flex aspect-[2/3] w-full max-w-[310px] flex-col justify-between overflow-hidden rounded-[20px] border-2 p-6 text-left shadow-2xl ${
+            showPurpleMask ? "anim-overload-tremor" : ""
+          }`}
+        >
+          {#if slowRoll.stage === 3}
+            <span class="anim-foil-blade" aria-hidden="true"></span>
+          {/if}
+
+          {#if slowRoll.isOverload && slowRoll.overloadCracked}
+            <svg viewBox="0 0 200 280" class="pointer-events-none absolute inset-0 h-full w-full opacity-85" aria-hidden="true">
+              <path
+                d="M100 140 L30 35 M100 140 L175 50 M100 140 L190 160 M100 140 L145 265 M100 140 L20 225 M100 140 L15 110"
+                stroke={currentRecord.card.rarity === "UR" ? "#22D3EE" : "#F59E0B"}
+                stroke-width="2.4"
+                fill="none"
+              />
+            </svg>
+          {/if}
+
+          <div class="relative z-10 flex items-center justify-between font-mono-num text-xs">
+            <span class="rounded-full bg-white/14 px-2.5 py-0.5 font-bold text-[#F5F2EB]">
+              {showPurpleMask
+                ? "OVERLOAD"
+                : slowRoll.isOverload
+                  ? "过载跃迁"
+                  : `${slowRoll.stage} / 3`}
+            </span>
+            <span class="text-[#CBD5E1]">点按直出</span>
+          </div>
+
+          <div class="relative z-10 my-auto flex flex-col items-center gap-2 text-center">
+            <p class="font-mono-num text-xs font-bold tracking-[0.2em] text-[#F06A00]">
+              {currentRecord.card.era} · {currentRecord.card.region}
+            </p>
+            {#if slowRoll.stage >= 2}
+              <p class="font-display text-[36px] font-extrabold leading-none text-[#FFFFFF]">
+                {currentRecord.card.teamCode}
+              </p>
+              <p class="text-sm font-semibold text-[#CBD5E1]">
+                {currentRecord.card.signatureHeroes.slice(0, 2).join(" / ")}
+              </p>
+            {:else}
+              <p class="font-display text-[30px] font-extrabold text-[#FFFFFF]">
+                {currentRecord.card.subRole}
+              </p>
+            {/if}
+          </div>
+
+          <p class="relative z-10 text-center font-mono-num text-xs text-[#CBD5E1]">
+            {currentRecord.card.teamName}
+          </p>
+        </button>
+      {:else}
+        <!-- 100% Anonymous Dark-Foil Card Back (Zero rarity text, zero spoiler, hover shimmer M08) -->
+        <button
+          type="button"
+          onclick={() => {
+            clearCardBackHover();
+            appStore.flipFocusCard(currentFocusCardIndex, true);
+          }}
+          onpointerenter={() => startCardBackHover(cardKey, currentRecord.card.rarity)}
+          onpointerleave={clearCardBackHover}
+          onfocus={() => startCardBackHover(cardKey, currentRecord.card.rarity)}
+          onblur={clearCardBackHover}
+          aria-label={`点击翻开未翻开球星卡 #${viewPos + 1}`}
+          data-shimmer-active={shimmerActiveKey === cardKey ? "true" : "false"}
+          class="hit-target card-back-tile foil-pack-surface relative flex aspect-[2/3] w-full max-w-[310px] flex-col items-center justify-center gap-4 rounded-[20px] border-2 border-[#2E3440] p-6 text-center shadow-[0_24px_54px_rgba(16,20,28,0.3)] transition hover:-translate-y-1"
+        >
+          <!-- M08 pure-geometry hover shimmer -->
+          <span class={`card-back-shimmer shimmer-${currentRecord.card.rarity}`} aria-hidden="true"></span>
+
+          <!-- Anonymous 22-level topographic contours on unflipped 2:3 card back (zero spoiler) -->
+          <CardBackTopoSvg
+            seed={currentFocusCardIndex * 7 + 11}
+            rarity="anonymous"
+            uid={`rb-${currentFocusCardIndex}`}
+          />
+
+          <svg viewBox="0 0 80 80" class="relative z-10 h-16 w-16 opacity-90" fill="none" aria-hidden="true">
+            <circle cx="40" cy="40" r="32" stroke="rgba(255,255,255,0.72)" stroke-width="2" />
+            <path d="M40 12L47 33L68 40L47 47L40 68L33 47L12 40L33 33Z" fill="rgba(255,255,255,0.85)" />
+            <circle cx="40" cy="40" r="6" fill="#171B22" />
+          </svg>
+
+          <span class="relative z-10 font-display text-[26px] font-extrabold tracking-widest text-[#F5F2EB]">
+            点击翻牌
+          </span>
+        </button>
+      {/if}
+    </div>
+
+    <!-- Bottom Minimal Primary Pill + Quiet Remaining Hand Stack -->
+    <div class="flex flex-col items-center gap-3 pb-1">
       <button
         type="button"
-        onclick={() => appStore.skipReveal()}
-        class="hit-target rounded-lg bg-[#181B20] px-3.5 py-2 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
+        onclick={handleNextOrFlip}
+        class="hit-target inline-flex items-center gap-3 rounded-full bg-[#181B20] py-2.5 pr-2.5 pl-6 text-sm font-bold text-[#F5F2EB] shadow-[0_10px_24px_rgba(24,27,32,0.25)] transition hover:bg-[#B84400]"
       >
-        全部翻开 (S)
-      </button>
-    </div>
-
-    <div
-      class={`grid gap-3 ${
-        batch.highlightIndices.length === 1
-          ? "mx-auto w-full max-w-[260px] grid-cols-1"
-          : batch.highlightIndices.length === 2
-            ? "mx-auto w-full max-w-lg grid-cols-2"
-            : "mx-auto w-full max-w-3xl grid-cols-1 sm:grid-cols-3"
-      }`}
-    >
-      {#each batch.highlightIndices as cardIdx, posIdx (cardIdx)}
-        {@const rec = batch.cards[cardIdx]}
-        {@const isRevealed = Boolean(fsm.revealedMask[cardIdx])}
-        {@const slowRoll = appStore.activeSlowRoll?.cardIndex === cardIdx ? appStore.activeSlowRoll : null}
-        {#if rec}
-          {#if isRevealed}
-            <div class="anim-card-enter flex flex-col gap-1.5">
-              <CardFace
-                card={rec.card}
-                isNew={rec.isNew}
-                imprintTag={committed.cardImprints[rec.cardId] ?? null}
-                badgeNote={
-                  rec.triggeredPity !== "none"
-                    ? rec.triggeredPity === "starter_guarantee"
-                      ? "新手保底"
-                      : "保底触发"
-                    : rec.deltaDust > 0
-                      ? `+${rec.deltaDust} 粉尘`
-                      : undefined
-                }
-                onclick={() => appStore.openModal({ kind: "card", card: rec.card })}
-              />
-              {#if rec.fromFiftyFiftyStandard}
-                <p class="text-center font-mono-num text-[11px] text-[#555C66]">
-                  50/50 混合池产自全库常驻 UR
-                </p>
-              {/if}
-            </div>
-          {:else if slowRoll}
-            <!-- M10 Slow-Roll / M11 Honest 18% Overload Fracture (strictly aspect-[5/7], CLS = 0, tap to finish in 0ms) -->
-            {@const showPurpleMask = slowRoll.isOverload && !slowRoll.overloadCracked}
-            {@const targetMeta = RARITY_META[rec.card.rarity]}
-            <button
-              type="button"
-              onclick={() => appStore.completeActiveSlowRollImmediately()}
-              style={`border-color:${showPurpleMask ? "#7E22CE" : targetMeta.borderColor};`}
-              class={`hit-target foil-pack-surface relative flex aspect-[5/7] w-full flex-col justify-between overflow-hidden rounded-xl border-2 p-4 text-left ${
-                showPurpleMask ? "anim-overload-tremor" : ""
-              }`}
-            >
-              {#if slowRoll.stage === 3}
-                <span class="anim-foil-blade" aria-hidden="true"></span>
-              {/if}
-
-              {#if slowRoll.isOverload && slowRoll.overloadCracked}
-                <!-- 6-line crystalline fracture SVG overlay (M11) -->
-                <svg
-                  viewBox="0 0 200 280"
-                  class="pointer-events-none absolute inset-0 h-full w-full opacity-80"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M100 140 L30 35 M100 140 L175 50 M100 140 L190 160 M100 140 L145 265 M100 140 L20 225 M100 140 L15 110"
-                    stroke={rec.card.rarity === "UR" ? "#22D3EE" : "#F59E0B"}
-                    stroke-width="2.2"
-                    fill="none"
-                  />
-                </svg>
-              {/if}
-
-              <div class="relative z-10 flex items-center justify-between font-mono-num text-[11px]">
-                <span class="rounded bg-white/12 px-2 py-0.5 font-bold text-[#F5F2EB]">
-                  {showPurpleMask
-                    ? "OVERLOAD?"
-                    : slowRoll.isOverload
-                      ? "过载跃迁 · 真实高阶"
-                      : `STAGE ${slowRoll.stage}/3`}
-                </span>
-                <span class="text-[#D4D0C8]">点按直出</span>
-              </div>
-
-              <div class="relative z-10 my-auto flex flex-col gap-2 text-center">
-                <p class="font-mono-num text-xs font-bold tracking-widest text-[#F06A00]">
-                  {rec.card.era} · {rec.card.region} · {rec.card.seasonLabel}
-                </p>
-                {#if slowRoll.stage >= 2}
-                  <p class="font-display text-[28px] font-extrabold text-[#F5F2EB]">
-                    {rec.card.teamCode} · {ROLE_LABELS[rec.card.primaryRole]}
-                  </p>
-                  <p class="font-mono-num text-xs text-[#CBD5E1]">
-                    {rec.card.signatureHeroes.slice(0, 2).join(" / ")}
-                  </p>
-                {:else}
-                  <p class="font-display text-2xl font-extrabold text-[#F5F2EB]">
-                    {rec.card.subRole}
-                  </p>
-                {/if}
-              </div>
-
-              <p class="relative z-10 text-center font-mono-num text-[11px] text-[#D4D0C8]">
-                {rec.card.country} · {rec.card.teamName}
-              </p>
-            </button>
+        <span>
+          {#if !isCurrentRevealed}
+            翻开第 {viewPos + 1} 张
+          {:else if nextUnflippedPos !== null}
+            下一张
           {:else}
-            <!-- V-F1: 100% Anonymous Dark-Foil Card Back (ZERO rarity text, ZERO preset rarity border, ZERO aria spoiler!) -->
-            {@const cardKey = `${batch.batchId}_${cardIdx}`}
-            <button
-              type="button"
-              onclick={() => {
-                clearCardBackHover();
-                appStore.flipFocusCard(cardIdx, true);
-              }}
-              onpointerenter={() => startCardBackHover(cardKey, rec.card.rarity)}
-              onpointerleave={clearCardBackHover}
-              onfocus={() => startCardBackHover(cardKey, rec.card.rarity)}
-              onblur={clearCardBackHover}
-              aria-label={`点击翻开未翻开球星卡 #${posIdx + 1}`}
-              data-shimmer-active={shimmerActiveKey === cardKey ? "true" : "false"}
-              class="hit-target card-back-tile foil-pack-surface flex aspect-[5/7] w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-[#2E3440] p-4 text-center transition hover:-translate-y-0.5"
-            >
-              <!-- M08 5-tier CVD three-channel pure-geometry hover shimmer (NO text!) -->
-              <span
-                class={`card-back-shimmer shimmer-${rec.card.rarity}`}
-                aria-hidden="true"
-              ></span>
-
-              <span
-                aria-hidden="true"
-                class="relative z-10 rounded border border-white/15 bg-white/8 px-2.5 py-0.5 font-mono-num text-[11px] font-bold tracking-widest text-[#D4D0C8]"
-              >
-                CARD 0{posIdx + 1}
-              </span>
-              <span class="relative z-10 font-display text-[22px] font-extrabold tracking-wider text-[#F5F2EB]">
-                点击翻开
-              </span>
-              <span aria-hidden="true" class="relative z-10 font-mono-num text-[11px] text-[#CBD5E1]">
-                悬停探查微光 · Space 翻牌
-              </span>
-            </button>
+            继续
           {/if}
-        {/if}
-      {/each}
+        </span>
+        <span class="font-mono-num text-xs text-[#CBD5E1]">
+          {viewPos + 1}/{totalFocus}
+        </span>
+        <span
+          class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#F59E0B] text-sm font-extrabold text-[#111318]"
+          aria-hidden="true"
+        >
+          →
+        </span>
+      </button>
+
+      <!-- Subtle anonymous remaining unflipped card backs in hand (clickable to jump, zero spoiler) -->
+      {#if totalFocus > 1}
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          {#each batch.highlightIndices as cIdx, pIdx (cIdx)}
+            {@const flipped = Boolean(fsm.revealedMask[cIdx])}
+            {#if !flipped && pIdx !== viewPos}
+              <button
+                type="button"
+                onclick={() => {
+                  viewPos = pIdx;
+                  clearCardBackHover();
+                  appStore.flipFocusCard(cIdx, true);
+                }}
+                aria-label={`点击翻开未翻开球星卡 #${pIdx + 1}`}
+                class="hit-target inline-flex h-9 items-center gap-1 rounded-lg border border-[#181B20]/20 bg-[#181B20] px-2.5 font-mono-num text-[11px] font-bold text-[#E2E8F0] shadow-xs transition hover:-translate-y-0.5 hover:border-[#F06A00]"
+              >
+                <span>#{pIdx + 1}</span>
+              </button>
+            {/if}
+          {/each}
+        </div>
+      {/if}
     </div>
   </div>
+
+<!-- =========================================================================
+     S3: CLIMAX_HOLD SINGLE-CARD 3D HOLO SPOTLIGHT (Seamless continuation)
+     ========================================================================= -->
 {:else if fsm.state === "CLIMAX_HOLD" && fsm.batch && climaxRecord}
-  <!-- S3: Explicit CLIMAX_HOLD Spotlight Stage (F3 / M12 220% single-card holo / M13 1-sec sacralization) -->
   {@const batch = fsm.batch}
   {@const card = climaxRecord.card}
   {@const isHighStage = card.rarity === "UR" || card.rarity === "SSR"}
   {@const remainingSamePack = committed.inventory[batch.packId] ?? 0}
-  <div
-    class={`flex flex-col items-center gap-4 rounded-2xl border p-5 shadow-md transition-colors sm:p-6 ${
-      card.rarity === "UR"
-        ? "border-[#0F172A]/40 bg-[#EAE5DA]"
-        : card.rarity === "SSR"
-          ? "border-[#B45309]/40 bg-[#FAF7F2]"
-          : "border-[#181B20]/16 bg-[#FFFFFF]"
-    }`}
-  >
-    <div class="flex w-full items-center justify-between font-mono-num text-[11px]">
-      <span class="font-bold tracking-wider text-[#B84400]">
-        CLIMAX SPOTLIGHT · 高光聚焦停留
+
+  <div class="flex min-h-[100dvh] w-full flex-col items-center justify-between px-4 py-4 sm:px-8 sm:py-6">
+    <!-- Top Corner Quiet Bar -->
+    <div class="flex w-full max-w-[1040px] items-center justify-between gap-2">
+      <span class="text-xs font-extrabold text-[#181B20]">
+        {activePackName}{batch.batchPacks > 1 ? ` ×${batch.batchPacks}` : ""}
       </span>
-      <span class="text-[#555C66]">
-        {isCoarsePointer ? "单指轻滑卡面把玩箔光" : "移动指针把玩箔光 · 按 Space 进入结算"}
+      <span class="rounded-full bg-[#181B20] px-3 py-1 font-mono-num text-xs font-bold text-[#F5F2EB]">
+        +{batch.totalDeltaXp} XP
       </span>
     </div>
 
-    <!-- Single-card 220% translate3d Holo Stage (M12: ONLY mounted on this 1 card!) -->
-    <div
-      bind:this={holoStageEl}
-      role="presentation"
-      onpointermove={onHoloPointerMove}
-      onpointerleave={onHoloPointerLeave}
-      style={`--nx:${tiltNx.toFixed(3)};--ny:${tiltNy.toFixed(3)};--tilt-deg:${isCoarsePointer ? "6deg" : "8deg"};--glare-op:${isHighStage ? "0.34" : "0.18"};`}
-      class={`card-holo-stage w-full max-w-[264px] ${isTrackingTilt ? "is-tracking" : ""}`}
-    >
+    <!-- Center 3D Interactive Holo Card -->
+    <div class="my-4 flex w-full flex-col items-center gap-3">
       <div
-        class={`card-holo-glare ${isCoarsePointer ? "anim-first-sweep" : ""}`}
-        aria-hidden="true"
-      ></div>
-      <CardFace
-        {card}
-        isNew={climaxRecord.isNew}
-        imprintTag={committed.cardImprints[card.id] ?? null}
-        animateImprint={justStampedCardId === card.id}
-        badgeNote={
-          climaxRecord.triggeredPity !== "none"
-            ? climaxRecord.triggeredPity === "starter_guarantee"
-              ? "新手保底"
-              : "保底触发"
-            : climaxRecord.deltaPrisms > 0
-              ? `+${climaxRecord.deltaPrisms} 虹晶`
-              : climaxRecord.deltaDust > 0
-                ? `+${climaxRecord.deltaDust} 粉尘`
-                : undefined
-        }
-        onclick={() => appStore.openModal({ kind: "card", card })}
-      />
-    </div>
+        bind:this={holoStageEl}
+        role="presentation"
+        onpointermove={onHoloPointerMove}
+        onpointerleave={onHoloPointerLeave}
+        style={`--nx:${tiltNx.toFixed(3)};--ny:${tiltNy.toFixed(3)};--tilt-deg:${isCoarsePointer ? "5deg" : "7deg"};--glare-op:${isHighStage ? "0.32" : "0.16"};`}
+        class={`card-holo-stage w-full max-w-[372px] ${isTrackingTilt ? "is-tracking" : ""}`}
+      >
+        <div
+          class={`card-holo-glare ${isCoarsePointer ? "anim-first-sweep" : ""}`}
+          aria-hidden="true"
+        ></div>
+        <CardShowcase
+          {card}
+          isNew={climaxRecord.isNew}
+          imprintTag={committed.cardImprints[card.id] ?? null}
+          animateImprint={justStampedCardId === card.id}
+          badgeNote={
+            climaxRecord.triggeredPity !== "none"
+              ? climaxRecord.triggeredPity === "starter_guarantee"
+                ? "新手保底"
+                : "保底触发"
+              : climaxRecord.deltaPrisms > 0
+                ? `+${climaxRecord.deltaPrisms} 虹晶`
+                : climaxRecord.deltaDust > 0
+                  ? `+${climaxRecord.deltaDust} 尘`
+                  : undefined
+          }
+          onInspectFull={() => appStore.openModal({ kind: "card", card })}
+        />
+      </div>
 
-    <!-- +160ms Non-Blocking 1-Second Sacralization Bar (M13) -->
-    {#if showSacralizationBar}
-      <div class="flex w-full max-w-md flex-col items-center gap-2 rounded-xl border border-[#181B20]/14 bg-[#FFFFFF] px-3 py-2.5 shadow-xs">
-        <div class="flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onclick={() => (imprintMenuOpen = !imprintMenuOpen)}
-            aria-expanded={imprintMenuOpen}
-            class="hit-target rounded-lg border border-[#9A4D00]/40 bg-[#FFFBF5] px-3 py-1.5 text-xs font-bold text-[#9A4D00] hover:bg-[#FEF3C7]"
-          >
-            贴个人印记 {imprintMenuOpen ? "▴" : "▾"}
-          </button>
-
-          {#if appStore.unlocked.dreamRoster}
+      <!-- Quiet Optional Sacralization Pills (only on NEW SR+ / folio seal) -->
+      {#if showSacralizationBar}
+        <div class="flex flex-col items-center gap-2">
+          <div class="flex flex-wrap items-center justify-center gap-1.5">
             <button
               type="button"
-              onclick={() => appStore.quickSlotCardIntoRoster(card)}
-              class="hit-target rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-3 py-1.5 text-xs font-bold text-[#181B20] hover:border-[#B84400]"
+              onclick={() => (imprintMenuOpen = !imprintMenuOpen)}
+              aria-expanded={imprintMenuOpen}
+              class="hit-target rounded-full border border-[#9A4D00]/35 bg-[#FFFBF5] px-3.5 py-1.5 text-xs font-bold text-[#9A4D00] shadow-2xs hover:bg-[#FEF3C7]"
             >
-              空降 5v5 首发
+              贴印记 {imprintMenuOpen ? "▴" : "▾"}
             </button>
-          {/if}
 
-          <button
-            type="button"
-            onclick={() => appStore.openModal({ kind: "card", card })}
-            class="hit-target rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-3 py-1.5 text-xs font-semibold text-[#181B20] hover:border-[#B84400]"
-          >
-            读封神评语 (-1m 加速)
-          </button>
-
-          {#if appStore.completedFolioOnClimax}
-            <button
-              type="button"
-              onclick={() => appStore.navigate("/binder")}
-              class="hit-target rounded-lg bg-[#9F1239] px-3 py-1.5 text-xs font-bold text-[#FFF8F1]"
-            >
-              画册「{appStore.completedFolioOnClimax.title}」集齐 · 去盖火漆 →
-            </button>
-          {/if}
-        </div>
-
-        {#if imprintMenuOpen}
-          <div class="flex flex-wrap justify-center gap-1.5 border-t border-[#181B20]/10 pt-2">
-            {#each PERSONAL_IMPRINT_TAGS as tag (tag)}
+            {#if appStore.unlocked.dreamRoster}
               <button
                 type="button"
-                onclick={() => applyImprint(card.id, tag)}
-                class={`hit-target rounded-md border px-2.5 py-1 font-mono-num text-[11px] font-bold transition ${
-                  committed.cardImprints[card.id] === tag
-                    ? "border-[#9A4D00] bg-[#9A4D00] text-[#FFFFFF]"
-                    : "border-[#181B20]/18 bg-[#FAF7F2] text-[#181B20] hover:border-[#9A4D00]"
-                }`}
+                onclick={() => appStore.quickSlotCardIntoRoster(card)}
+                class="hit-target rounded-full border border-[#181B20]/16 bg-[#FFFFFF] px-3.5 py-1.5 text-xs font-bold text-[#181B20] shadow-2xs hover:border-[#B84400]"
               >
-                {tag}
+                进 5v5 首发
               </button>
-            {/each}
+            {/if}
+
+            {#if appStore.completedFolioOnClimax}
+              <button
+                type="button"
+                onclick={() => appStore.navigate("/binder")}
+                class="hit-target rounded-full bg-[#9F1239] px-3.5 py-1.5 text-xs font-bold text-[#FFF8F1]"
+              >
+                画册集齐 · 去盖章 →
+              </button>
+            {/if}
           </div>
-        {/if}
-      </div>
-    {/if}
 
-    <!-- Explicit Advancement Actions -->
-    <div class="flex flex-wrap items-center justify-center gap-2">
-      <button
-        type="button"
-        onclick={() => appStore.advanceFromClimaxToSummary()}
-        class="hit-target rounded-xl bg-[#181B20] px-5 py-2.5 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
-      >
-        进入结算清单 (Space)
-      </button>
+          {#if imprintMenuOpen}
+            <div class="flex flex-wrap justify-center gap-1.5">
+              {#each PERSONAL_IMPRINT_TAGS as tag (tag)}
+                <button
+                  type="button"
+                  onclick={() => applyImprint(card.id, tag)}
+                  class={`hit-target rounded-full border px-3 py-1 font-mono-num text-[11px] font-bold transition ${
+                    committed.cardImprints[card.id] === tag
+                      ? "border-[#9A4D00] bg-[#9A4D00] text-[#FFFFFF]"
+                      : "border-[#181B20]/18 bg-[#FFFFFF] text-[#181B20] hover:border-[#9A4D00]"
+                  }`}
+                >
+                  {tag}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </div>
 
+    <!-- Bottom Clean Pill Controls -->
+    <div class="flex flex-wrap items-center justify-center gap-2.5 pb-1">
       {#if remainingSamePack > 0}
         <button
           type="button"
           onclick={() => appStore.openAgainFromSummary()}
-          class="hit-target rounded-xl bg-[#B84400] px-4 py-2.5 text-xs font-bold text-[#FFFFFF] hover:bg-[#993800]"
+          class="hit-target inline-flex items-center gap-2.5 rounded-full bg-[#181B20] py-2.5 pr-2.5 pl-6 text-sm font-bold text-[#F5F2EB] shadow-[0_10px_24px_rgba(24,27,32,0.24)] transition hover:bg-[#B84400]"
         >
-          再拆 {Math.min(batch.batchPacks, remainingSamePack)} 包（余 {remainingSamePack}）
+          <span>下一包</span>
+          <span class="font-mono-num text-xs text-[#CBD5E1]">×{remainingSamePack}</span>
+          <span class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#F59E0B] text-sm font-extrabold text-[#111318]" aria-hidden="true">
+            →
+          </span>
         </button>
       {/if}
+
+      <button
+        type="button"
+        onclick={() => appStore.advanceFromClimaxToSummary()}
+        class="hit-target rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-5 py-2.5 text-xs font-bold text-[#181B20] shadow-2xs hover:border-[#181B20]"
+      >
+        {batch.cardsDrawn > 1 ? "查看总览" : "收下返回"}
+      </button>
 
       {#if features.ultDraftEnabled && committed.ultCharge >= ULT_CHARGE_MAX}
         <button
           type="button"
           onclick={() => appStore.startUltDraft()}
-          class="hit-target rounded-xl border-[1.5px] border-[#B84400] bg-[#FFF7ED] px-4 py-2.5 text-xs font-bold text-[#B84400]"
+          class="hit-target rounded-full bg-[#B84400] px-5 py-2.5 text-xs font-bold text-[#FFFFFF]"
         >
-          释放终极选秀 (Q)
+          释放选秀 (Q)
         </button>
       {/if}
     </div>
   </div>
+
+<!-- =========================================================================
+     SUMMARY: Clean Frameless Collector Grid (or Silent Matte Duplicate Ledger)
+     ========================================================================= -->
 {:else if fsm.state === "SUMMARY" && fsm.batch}
-  <!-- SUMMARY Stage: M06 Anti-Soft-LDW Matte Archival Ledger vs Standard Summary -->
   {@const batch = fsm.batch}
   {@const remainingSamePack = committed.inventory[batch.packId] ?? 0}
 
   {#if batch.isAllDuplicateLowRarity}
-    <!-- V-F3 / M06: Silent Matte Archival Ledger (<=196px compact, #EFECE4/#5C5449, 0 gold/0 glow/0 bounce) -->
-    <div class="anim-ledger-enter flex flex-col gap-3 rounded-2xl border border-[#181B20]/16 bg-[#EFECE4] p-4 text-[#5C5449]">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#181B20]/12 pb-2.5">
-        <div>
-          <span class="font-mono-num text-[11px] font-bold tracking-wider text-[#5C5449]">
-            ARCHIVAL LEDGER · 重复归档折尘
-          </span>
-          <p class="mt-0.5 text-sm font-bold text-[#181B20]">
-            {batch.cardsDrawn} 张常规/精良重复卡已静默入账 · +{batch.totalDeltaDust} 粉尘 · +{batch.totalDeltaUltCharge}% 充能
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
+    <!-- Anti-Soft-LDW Silent Matte Ledger -->
+    <div class="anim-ledger-enter mx-auto my-6 flex w-full max-w-[540px] flex-col gap-3 rounded-2xl border border-[#181B20]/14 bg-[#EAE4D7] p-4 text-[#5C5449]">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#181B20]/10 pb-2.5">
+        <p class="text-sm font-bold text-[#181B20]">
+          {batch.cardsDrawn} 张重复卡已折算 · +{batch.totalDeltaDust} 粉尘
+        </p>
+        <div class="flex items-center gap-2">
           {#if remainingSamePack > 0}
             <button
               type="button"
               onclick={() => appStore.openAgainFromSummary()}
-              class="hit-target rounded-xl bg-[#181B20] px-4 py-2 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
+              class="hit-target rounded-full bg-[#181B20] px-4 py-1.5 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
             >
-              再拆 {Math.min(batch.batchPacks, remainingSamePack)} 包（余 {remainingSamePack}）
+              再拆 {Math.min(batch.batchPacks, remainingSamePack)} 包
             </button>
           {/if}
           <button
             type="button"
             onclick={() => appStore.finishSummary()}
-            class="hit-target rounded-xl border border-[#181B20]/20 bg-[#FFFFFF] px-3.5 py-2 text-xs font-bold text-[#181B20] hover:bg-[#F5F2EB]"
+            class="hit-target rounded-full border border-[#181B20]/20 bg-[#FFFFFF] px-4 py-1.5 text-xs font-bold text-[#181B20]"
           >
-            收起返回
+            返回
           </button>
         </div>
       </div>
 
-      <div class="flex flex-col divide-y divide-[#181B20]/10">
+      <div class="flex flex-col divide-y divide-[#181B20]/8">
         {#each batch.cards.slice(0, 6) as rec, idx (`${rec.cardId}_${idx}`)}
           <button
             type="button"
@@ -974,87 +1072,51 @@
             <span class="truncate font-bold text-[#181B20]">
               {rec.card.handle}
               <span class="ml-1.5 font-mono-num text-[11px] font-normal text-[#5C5449]">
-                {rec.card.era} {rec.card.seasonLabel} · {rec.card.subRole} · {rec.card.rarity}
+                {rec.card.teamCode} · {rec.card.rarity}
               </span>
             </span>
-            <span class="shrink-0 font-mono-num text-[11px] font-semibold text-[#5C5449]">
-              +{rec.deltaDust} 粉尘
-            </span>
+            <span class="shrink-0 font-mono-num text-[11px] font-semibold">+{rec.deltaDust} 尘</span>
           </button>
         {/each}
-        {#if batch.cards.length > 6}
-          <p class="pt-1.5 font-mono-num text-[11px] text-[#5C5449]">
-            其余 {batch.cards.length - 6} 张重复卡已合并计入粉尘总额。
-          </p>
-        {/if}
       </div>
     </div>
   {:else}
-    <!-- Standard Honest Summary + Bottom Session Diversity Spectrum -->
-    <div class="flex flex-col gap-4 rounded-2xl border border-[#181B20]/16 bg-[#FFFFFF] p-4 shadow-sm sm:p-5">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#181B20]/10 pb-3">
-        <div>
-          <span class="font-mono-num text-[11px] font-bold tracking-wider text-[#047857]">
-            OPENING SUMMARY · 结算完成
-          </span>
-          <h2 class="mt-0.5 text-lg font-extrabold text-[#181B20]">
-            本次开启 {batch.batchPacks} 包（{batch.cardsDrawn} 张卡）· 最高 {batch.maxRarity}
-          </h2>
-          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-num text-xs text-[#474D57]">
-            <span>新收录 <strong class="text-[#BE123C]">{batch.newCount}</strong></span>
-            <span>重复 <strong class="text-[#181B20]">{batch.dupCount}</strong></span>
-            <span>+{batch.totalDeltaXp} XP</span>
-            {#if batch.totalDeltaDust > 0}
-              <span>+{batch.totalDeltaDust} 粉尘</span>
-            {/if}
-            {#if batch.totalDeltaPrisms > 0}
-              <span class="font-bold text-[#9A4D00]">+{batch.totalDeltaPrisms} UR 虹晶</span>
-            {/if}
-            <span>+{batch.totalDeltaUltCharge}% 终极充能</span>
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          {#if features.ultDraftEnabled && committed.ultCharge >= ULT_CHARGE_MAX}
-            <button
-              type="button"
-              onclick={() => appStore.startUltDraft()}
-              class="hit-target rounded-xl border-[1.5px] border-[#B84400] bg-[#FFF7ED] px-3.5 py-2 text-xs font-bold text-[#B84400]"
-            >
-              释放选秀 (Q)
-            </button>
+    <!-- Clean Frameless Card Overview Wall -->
+    <div class="mx-auto flex w-full max-w-[920px] flex-col items-center gap-5 px-3 py-4 sm:px-5">
+      <div class="flex flex-col items-center gap-1 text-center">
+        <h2 class="text-lg font-extrabold text-[#181B20]">
+          {activePackName} · {batch.cardsDrawn} 张卡
+        </h2>
+        <p class="flex flex-wrap items-center justify-center gap-2.5 font-mono-num text-xs text-[#474D57]">
+          <span>新收录 <strong class="text-[#BE123C]">{batch.newCount}</strong></span>
+          <span>+{batch.totalDeltaXp} XP</span>
+          {#if batch.totalDeltaDust > 0}
+            <span>+{batch.totalDeltaDust} 粉尘</span>
           {/if}
-          {#if remainingSamePack > 0}
-            <button
-              type="button"
-              onclick={() => appStore.openAgainFromSummary()}
-              class="hit-target rounded-xl bg-[#B84400] px-4 py-2 text-xs font-bold text-[#FFFFFF] hover:bg-[#993800]"
-            >
-              再拆 {Math.min(batch.batchPacks, remainingSamePack)} 包（余 {remainingSamePack}）
-            </button>
+          {#if batch.totalDeltaPrisms > 0}
+            <span class="font-bold text-[#9A4D00]">+{batch.totalDeltaPrisms} 虹晶</span>
           {/if}
-          <button
-            type="button"
-            onclick={() => appStore.finishSummary()}
-            class="hit-target rounded-xl border border-[#181B20]/20 bg-[#F5F2EB] px-4 py-2 text-xs font-bold text-[#181B20] hover:bg-[#EAE5DA]"
-          >
-            收起返回卡包台
-          </button>
-        </div>
+        </p>
       </div>
 
-      <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+      <div
+        class={`grid w-full gap-3 ${
+          summaryCards.length <= 3
+            ? "max-w-[660px] grid-cols-2 sm:grid-cols-3"
+            : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+        }`}
+      >
         {#each summaryCards as rec, i (`${rec.cardId}_${i}`)}
           <CardFace
             card={rec.card}
-            compact={true}
+            compact={summaryCards.length > 6}
             isNew={rec.isNew}
             imprintTag={committed.cardImprints[rec.cardId] ?? null}
             badgeNote={
               rec.deltaPrisms > 0
                 ? `+${rec.deltaPrisms} 虹晶`
                 : rec.deltaDust > 0
-                  ? `+${rec.deltaDust} 粉尘`
+                  ? `+${rec.deltaDust} 尘`
                   : undefined
             }
             onclick={() => appStore.openModal({ kind: "card", card: rec.card })}
@@ -1062,95 +1124,86 @@
         {/each}
       </div>
 
-      <!-- S3 Bottom 36px Session Diversity Spectrum -->
-      <div class="flex min-h-[36px] flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FAF7F2] px-3 py-1.5 font-mono-num text-[11px] text-[#474D57]">
-        <span class="font-bold text-[#181B20]">本局多元光谱</span>
-        <span>
-          跨越 <strong>{appStore.sessionDiversityCounts.eras}</strong> 纪元 ·
-          <strong>{appStore.sessionDiversityCounts.regions}</strong> 赛区 ·
-          <strong>{appStore.sessionDiversityCounts.heroes}</strong> 招牌英雄 ·
-          <strong>{appStore.sessionDiversityCounts.uniqueCards}</strong> 张选手档案
-        </span>
+      <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+        {#if remainingSamePack > 0}
+          <button
+            type="button"
+            onclick={() => appStore.openAgainFromSummary()}
+            class="hit-target rounded-full bg-[#181B20] px-6 py-2.5 text-xs font-bold text-[#F5F2EB] shadow-sm transition hover:bg-[#B84400]"
+          >
+            再拆 {Math.min(batch.batchPacks, remainingSamePack)} 包（余 {remainingSamePack}）
+          </button>
+        {/if}
+
+        {#if features.ultDraftEnabled && committed.ultCharge >= ULT_CHARGE_MAX}
+          <button
+            type="button"
+            onclick={() => appStore.startUltDraft()}
+            class="hit-target rounded-full bg-[#B84400] px-5 py-2.5 text-xs font-bold text-[#FFFFFF]"
+          >
+            释放选秀 (Q)
+          </button>
+        {/if}
+
+        <button
+          type="button"
+          onclick={() => appStore.finishSummary()}
+          class="hit-target rounded-full border border-[#181B20]/20 bg-[#FFFFFF] px-6 py-2.5 text-xs font-bold text-[#181B20] hover:border-[#181B20]"
+        >
+          返回开包台
+        </button>
       </div>
     </div>
   {/if}
 {/if}
 
-<!-- S8: Golden Closure Curator Showcase (replaces dead grey "0 packs" wall & hosts Chapter Stop) -->
+<!-- S8: Golden Closure Highlight Stage -->
 {#if showGoldenClosure}
   {@const totalLeft = appStore.getTotalPackCount()}
-  <div class="rounded-2xl border border-[#181B20]/16 bg-[#F4EFE6] p-5 shadow-sm sm:p-6">
-    <div class="flex flex-col items-center gap-5 md:flex-row md:items-start">
-      {#if goldenShowcaseCard}
-        <div class="w-full max-w-[228px] shrink-0">
-          <div class="rounded-2xl border border-[#181B20]/16 bg-[#FAF7F2] p-2.5 shadow-sm">
-            <CardFace
-              card={goldenShowcaseCard}
-              imprintTag={committed.cardImprints[goldenShowcaseCard.id] ?? null}
-              onclick={() => appStore.openModal({ kind: "card", card: goldenShowcaseCard })}
-            />
-          </div>
-        </div>
+  <div class="mx-auto flex w-full max-w-[760px] flex-col items-center gap-5 px-4 py-6 text-center">
+    {#if goldenShowcaseCard}
+      <CardShowcase
+        card={goldenShowcaseCard}
+        imprintTag={committed.cardImprints[goldenShowcaseCard.id] ?? null}
+        onInspectFull={() => appStore.openModal({ kind: "card", card: goldenShowcaseCard })}
+      />
+    {/if}
+
+    <div>
+      <h2 class="text-lg font-extrabold text-[#181B20]">
+        本局最高光档案 · 累计已开 {fsm.sessionPacksOpened} 包
+      </h2>
+      <p class="mt-1 text-xs text-[#474D57]">
+        足迹横跨 {appStore.sessionDiversityCounts.eras} 个纪元 · {appStore.sessionDiversityCounts.regions} 大赛区
+      </p>
+    </div>
+
+    <div class="flex flex-wrap justify-center gap-2">
+      <button
+        type="button"
+        onclick={() => (appStore.goldenShowcaseActive = false)}
+        class="hit-target rounded-full bg-[#181B20] px-5 py-2.5 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
+      >
+        返回开包台{totalLeft > 0 ? `（余 ${totalLeft}）` : ""}
+      </button>
+      {#if features.scoutingBlitzEnabled}
+        <button
+          type="button"
+          onclick={() => appStore.startScoutingBlitz()}
+          class="hit-target rounded-full bg-[#B84400] px-5 py-2.5 text-xs font-bold text-[#FFFFFF]"
+        >
+          球探快闪赚包
+        </button>
       {/if}
-
-      <div class="flex min-w-0 flex-1 flex-col gap-3">
-        <div>
-          <span class="font-mono-num text-[11px] font-bold tracking-wider text-[#2D5A47]">
-            GOLDEN CLOSURE · 本局高光收官展台
-          </span>
-          <h2 class="mt-1 text-xl font-extrabold text-[#181B20]">
-            {totalLeft === 0
-              ? "当前卡包已全部开完，你的高光档案已妥善入库"
-              : "带着本局最高光收手，随时可再回卡包台"}
-          </h2>
-          <p class="mt-1 text-xs leading-relaxed text-[#474D57]">
-            本局累计拆包 <strong class="font-mono-num text-[#181B20]">{fsm.sessionPacksOpened}</strong> 包，收录足迹横跨
-            <strong class="font-mono-num text-[#181B20]">{appStore.sessionDiversityCounts.eras}</strong> 个纪元、
-            <strong class="font-mono-num text-[#181B20]">{appStore.sessionDiversityCounts.regions}</strong> 大赛区。
-            离线期间补给站满券后会自动转入「休整旅馆包裹池」安全累积，绝不焦虑过期。
-          </p>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          {#if totalLeft > 0}
-            <button
-              type="button"
-              onclick={() => (appStore.goldenShowcaseActive = false)}
-              class="hit-target rounded-xl bg-[#181B20] px-4 py-2.5 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
-            >
-              返回卡包台（余 {totalLeft} 包）
-            </button>
-          {/if}
-
-          {#if features.scoutingBlitzEnabled}
-            <button
-              type="button"
-              onclick={() => appStore.startScoutingBlitz()}
-              class="hit-target rounded-xl bg-[#B84400] px-4 py-2.5 text-xs font-bold text-[#FFFFFF] hover:bg-[#993800]"
-            >
-              ⚡ 来一局 3 层线索球探速判（0 冷却）
-            </button>
-          {/if}
-
-          {#if appStore.unlocked.supplyAndForge}
-            <button
-              type="button"
-              onclick={() => appStore.navigate("/supply")}
-              class="hit-target rounded-xl border border-[#181B20]/20 bg-[#FFFFFF] px-4 py-2.5 text-xs font-bold text-[#181B20] hover:border-[#B84400]"
-            >
-              前往补给站（{committed.supply.stacks} 券{committed.supply.restedPacks > 0 ? ` + ${committed.supply.restedPacks} 休整` : ""}）
-            </button>
-          {/if}
-
-          <button
-            type="button"
-            onclick={() => appStore.navigate("/binder")}
-            class="hit-target rounded-xl border border-[#181B20]/20 bg-[#FAF7F2] px-4 py-2.5 text-xs font-bold text-[#181B20] hover:border-[#B84400]"
-          >
-            翻阅微集合精装画册
-          </button>
-        </div>
-      </div>
+      {#if appStore.unlocked.supplyAndForge}
+        <button
+          type="button"
+          onclick={() => appStore.navigate("/supply")}
+          class="hit-target rounded-full border border-[#181B20]/20 bg-[#FFFFFF] px-5 py-2.5 text-xs font-bold text-[#181B20]"
+        >
+          前往补给站
+        </button>
+      {/if}
     </div>
   </div>
 {/if}

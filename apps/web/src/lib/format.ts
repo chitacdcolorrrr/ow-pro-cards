@@ -348,3 +348,25 @@ export function formatCatalogIndex(indexZeroBased: number, total: number): strin
   const num = String(Math.max(1, indexZeroBased + 1)).padStart(3, "0");
   return `OW-S01 · #${num}/${total || 336}`;
 }
+
+const HERO_NAME_OVERRIDES: Readonly<Record<string, string>> = {
+  dva: "D.Va",
+  "d.va": "D.Va",
+  "soldier-76": "Soldier: 76",
+  "soldier: 76": "Soldier: 76",
+  lucio: "Lúcio",
+  torbjorn: "Torbjörn",
+  "wrecking-ball": "Wrecking Ball",
+  "junker-queen": "Junker Queen",
+};
+
+/** Format hero slug into crisp display casing (e.g. "dva" -> "D.Va", "reinhardt" -> "Reinhardt"). */
+export function formatHeroName(raw: string): string {
+  const key = raw.trim().toLowerCase();
+  if (HERO_NAME_OVERRIDES[key]) return HERO_NAME_OVERRIDES[key]!;
+  return key
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}

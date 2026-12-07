@@ -28,8 +28,8 @@ const ROOT = path.resolve(__dirname, "..");
 const WEB_DIR = path.join(ROOT, "apps/web");
 const DIST_CLIENT = path.join(WEB_DIR, "dist/client");
 
-const PREVIEW_PORT = 4173;
-const DEV_PCM_PORT = 4174;
+const PREVIEW_PORT = Number(process.env.PREVIEW_PORT) || 4173;
+const DEV_PCM_PORT = Number(process.env.DEV_PCM_PORT) || 4174;
 const PREVIEW_ORIGIN = `http://127.0.0.1:${PREVIEW_PORT}`;
 const DEV_PCM_ORIGIN = `http://127.0.0.1:${DEV_PCM_PORT}`;
 
@@ -76,6 +76,7 @@ function startStaticDistServer(rootDir, port, cspHeader) {
     ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".woff2": "font/woff2",
+    ".webp": "image/webp",
     ".png": "image/png",
     ".ico": "image/x-icon",
   };
@@ -188,7 +189,7 @@ function runGateA() {
     (sum, f) => sum + fs.statSync(path.join(fontsDir, f)).size,
     0,
   );
-  assertGate(fontFiles.length === 3, "A7 3 self-hosted WOFF2 weights built", fontFiles.join(", "));
+  assertGate(fontFiles.length === 5, "A7 5 self-hosted WOFF2 weights built", fontFiles.join(", "));
   assertGate(fontsBytes <= 32 * 1024, "A8 WOFF2 total <= 32.00 KB (target <= 24 KB)", kb(fontsBytes));
 
   const catalogBuf = fs.readFileSync(path.join(DIST_CLIENT, "data/catalog-v1.json"));
@@ -630,7 +631,7 @@ async function runGateB(browser) {
         await runAxe("Route /binder (336 Index)");
 
         // Click first card tile button to open CardDetailModal
-        const cardBtn = page.locator('main button.aspect-\\[5\\/7\\]').first();
+        const cardBtn = page.locator('main button.aspect-\\[2\\/3\\]').first();
         if (await cardBtn.isVisible().catch(() => false)) {
           await cardBtn.click();
           const hasDlg = await page

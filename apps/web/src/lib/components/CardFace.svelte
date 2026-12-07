@@ -1,18 +1,14 @@
 <script lang="ts">
   import type { PersonalImprintTag, PlayerCard } from "@ow-pro-cards/core";
+  import { ROLE_ICON_PATHS } from "../assets/brand-icons.js";
   import {
-    ROLE_ICON_PATHS,
-    TEAM_CREST_SHAPES,
-    type TeamCrestShape,
-  } from "../assets/brand-icons.js";
-  import { getCardPattern } from "../assets/card-patterns.js";
-  import {
-    EDITION_LABELS,
-    RARITY_META,
-    clampStrokeForCardBg,
-    formatCatalogIndex,
-  } from "../format.js";
-  import { mountStaticSvg } from "../static-svg.js";
+    getHandleFontStyle,
+    getPrimaryHeroMaskUrl,
+    getV5TierTokens,
+  } from "../card-v5.js";
+  import { EDITION_LABELS, RARITY_META } from "../format.js";
+  import { appStore } from "../store.svelte.js";
+  import CardStarSeaSvg from "./CardStarSeaSvg.svelte";
 
   interface Props {
     card: PlayerCard;
@@ -38,121 +34,94 @@
     imprintTag = null,
     animateImprint = false,
     catalogIndex,
-    catalogTotal = 336,
+    catalogTotal,
     onclick,
   }: Props = $props();
 
+  const uid = $props.id();
   const meta = $derived(RARITY_META[card.rarity]);
-  const isUr = $derived(card.rarity === "UR" && !unowned);
-  const isSrPlus = $derived(
-    !unowned && (card.rarity === "SR" || card.rarity === "SSR" || card.rarity === "UR"),
-  );
-  const pattern = $derived(getCardPattern(card.patternSeed));
   const roleIcon = $derived(ROLE_ICON_PATHS[card.primaryRole]);
-  const crestKey = $derived<TeamCrestShape>(
-    card.era === "APEX" ? "chamfer" : card.era === "OWCS" ? "hex" : "shield",
-  );
-  const crestPath = $derived(TEAM_CREST_SHAPES[crestKey]);
+  const t = $derived(getV5TierTokens(card.rarity, unowned, card.teamColors[0]));
+  const heroMaskUrl = $derived(getPrimaryHeroMaskUrl(card.signatureHeroes));
+  const handleStyle = $derived(getHandleFontStyle(card.handle, compact ? "compact" : "std"));
 
-  // V-F5: WCAG-clamped dynamic team stroke colors for light paper or UR obsidian substrate
-  const safeAccentA = $derived(clampStrokeForCardBg(card.teamColors[0], isUr));
-  const safeAccentB = $derived(clampStrokeForCardBg(card.teamColors[1], isUr));
-
-  // Static 6-axis mini-radar silhouette (unique visual fingerprint per card, zero interaction cost)
-  const miniRadarPoints = $derived.by(() => {
-    const cx = 44;
-    const cy = 44;
-    const maxR = 36;
-    return card.stats
-      .map((val, i) => {
-        const angle = -Math.PI / 2 + (i * Math.PI * 2) / 6;
-        const r = maxR * Math.max(0.24, Math.min(1, val / 100));
-        return `${(cx + Math.cos(angle) * r).toFixed(1)},${(cy + Math.sin(angle) * r).toFixed(1)}`;
-      })
-      .join(" ");
+  const serialLabel = $derived.by(() => {
+    const total = catalogTotal ?? appStore.catalog?.cards.length ?? 336;
+    if (catalogIndex !== undefined && catalogIndex >= 0) {
+      return `NO. ${String(catalogIndex + 1).padStart(3, "0")} / ${total}`;
+    }
+    const all = appStore.catalog?.cards;
+    if (all && all.length > 0) {
+      const idx = all.findIndex((c) => c.id === card.id);
+      if (idx >= 0) return `NO. ${String(idx + 1).padStart(3, "0")} / ${all.length}`;
+    }
+    return `NO. ${String((card.patternSeed % total) + 1).padStart(3, "0")} / ${total}`;
   });
 
-  const catalogStamp = $derived(
-    catalogIndex !== undefined
-      ? formatCatalogIndex(catalogIndex, catalogTotal)
-      : `OW-S01 · ${card.teamCode}`,
+  const footerLeft = $derived(
+    badgeNote ?? card.honors?.[0] ?? EDITION_LABELS[card.edition],
   );
+  const transomText = $derived(card.realName || card.subRole);
 </script>
 
+<!-- Locked v5 Collector Card (5:7.5 / 2:3 · Concentric Star-Sea × Official Hero Line-Art × D+C Rail-Aligned Nameplate) -->
 <button
   type="button"
   {onclick}
-  style={`--pat-a:${safeAccentA};--pat-b:${safeAccentB};--pat-ink:${isUr ? "#E2E8F0" : "#181B20"};border-color:${unowned ? "rgba(24,27,32,0.2)" : meta.borderColor};`}
-  class={`hit-target group relative flex aspect-[5/7] w-full flex-col overflow-hidden rounded-xl border-2 text-left transition ${
-    unowned
-      ? "bg-[#EAE5DA] text-[#3F454F] hover:bg-[#E4DFD2]"
-      : isUr
-        ? "ur-obsidian-card shadow-md hover:-translate-y-0.5"
-        : "bg-[#FFFFFF] text-[#181B20] shadow-sm hover:-translate-y-0.5 hover:shadow-md"
-  } ${compact ? "p-2.5" : "p-3.5"}`}
+  class={`hit-target v5-card-interactive group relative flex aspect-[2/3] w-full flex-col overflow-hidden rounded-[14px] text-left transition duration-200 hover:-translate-y-1 ${t.tierClass} ${
+    compact ? "p-[5px]" : "p-[6px]"
+  }`}
 >
-  <!-- Layer 0: Top rarity 3-channel band -->
-  {#if card.rarity === "UR"}
-    <span class="ur-prism-bg absolute top-0 right-0 left-0 z-20 h-2" aria-hidden="true"></span>
-  {:else if card.rarity === "SSR"}
-    <span class="stripe-ssr absolute top-0 right-0 left-0 z-20 h-[7px]" aria-hidden="true"></span>
-  {:else if card.rarity === "SR"}
-    <span class="stripe-sr absolute top-0 right-0 left-0 z-20 h-[6px]" aria-hidden="true"></span>
-  {:else if card.rarity === "R"}
-    <span
-      class="absolute top-0 right-0 left-0 z-20 flex h-[5px] gap-1 px-0.5"
-      aria-hidden="true"
+  <div class="v5-card-inner">
+    <div class="v5-micro-brush" aria-hidden="true"></div>
+    <div class="v5-static-luster" aria-hidden="true"></div>
+
+    {#if !t.isLight}
+      <div
+        class="pointer-events-none absolute inset-0"
+        style={`background:radial-gradient(circle at 10% 10%, ${t.spineColor}24 0%, transparent 40%);`}
+        aria-hidden="true"
+      ></div>
+    {/if}
+
+    <!-- Layers 1–3: Intricate Star-Sea Backdrop + Dual-Mask Hero Line-Art + 6-Axis Astrolabe + Perimeter Frame -->
+    <CardStarSeaSvg
+      rarity={card.rarity}
+      stats={card.stats}
+      seed={card.patternSeed}
+      {heroMaskUrl}
+      handle={card.handle}
+      {unowned}
+      showStatLabels={!compact}
+      uid={`cf-${uid}`}
+    />
+
+    <div class="v5-foil-sheen" aria-hidden="true"></div>
+
+    <!-- TOP CORNERS: OVR + Role (Left) | Rarity Stamp + Season + Status (Right) -->
+    <div
+      class={`relative z-10 flex items-start justify-between gap-1 ${
+        compact ? "px-2.5 pt-2" : "px-3 pt-2.5"
+      }`}
     >
-      <span class="h-full flex-1 bg-[#0284C7]"></span>
-      <span class="h-full flex-1 bg-[#0284C7]"></span>
-    </span>
-  {:else}
-    <span
-      class="absolute top-0 right-0 left-0 z-20 h-1 bg-[#6B7280]"
-      aria-hidden="true"
-    ></span>
-  {/if}
-
-  <!-- UR-only subtle window-framed prismatic inner frame (keeps text area clean high-contrast obsidian) -->
-  {#if isUr}
-    <span
-      class="pointer-events-none absolute inset-1.5 z-10 rounded-lg border border-[#38BDF8]/35"
-      aria-hidden="true"
-    ></span>
-  {/if}
-
-  <!-- Layer 1: Upgraded 24 prebaked architectural SVG patterns (preserveAspectRatio=slice, rarity opacity) -->
-  <div
-    class="static-svg-host pointer-events-none absolute inset-0"
-    style:opacity={unowned ? 0.06 : meta.patternOpacity}
-    use:mountStaticSvg={pattern.svg}
-    aria-hidden="true"
-  ></div>
-
-  <div class="relative z-10 flex flex-1 flex-col justify-between gap-1.5 pt-1.5">
-    <!-- Top 18%: Barlow Condensed >=22px OVR + Role geometry + 3-channel Rarity badge -->
-    <div class="flex items-start justify-between gap-1">
-      <div class="flex items-center gap-1.5">
+      <div class="flex flex-col">
         <span
-          class={`font-display font-extrabold leading-none tracking-tight ${
-            compact ? "text-[22px]" : "text-[28px]"
-          } ${isUr ? "text-[#F5F2EB]" : "text-[#181B20]"}`}
+          class={`font-display font-extrabold leading-[0.82] tracking-[-0.03em] ${
+            compact ? "text-[32px]" : "text-[38px]"
+          } ${t.inkClass}`}
         >
           {card.ovr}
         </span>
-        <span
-          class="inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-mono-num text-[11px] font-bold"
-          style={isUr
-            ? "color:#E2E8F0;background-color:rgba(255,255,255,0.12);"
-            : `color:${roleIcon.color};background-color:${roleIcon.color}16;`}
-          title={roleIcon.label}
+        <div
+          class="mt-1 inline-flex items-center gap-1 font-mono-num text-[11px] font-bold leading-none tracking-wider"
+          style={`color:${t.subColor};`}
         >
           <svg
             viewBox={roleIcon.viewBox}
-            class="h-3.5 w-3.5 shrink-0"
+            class="h-3 w-3 shrink-0"
             fill="none"
             stroke="currentColor"
-            stroke-width="2"
+            stroke-width="2.2"
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
@@ -162,165 +131,159 @@
             {/each}
           </svg>
           <span>{roleIcon.shortLabel}</span>
-        </span>
+        </div>
       </div>
 
-      <span
-        class={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono-num text-[11px] font-extrabold ${
-          meta.isPrismatic ? "ur-prism-bg border border-[#0F172A]/25" : ""
-        }`}
-        style={meta.isPrismatic ? "" : `background:${meta.badgeBg};color:${meta.textColor};`}
-      >
-        <span aria-hidden="true">{meta.emblem}</span>
-        <span>{card.rarity}</span>
-      </span>
+      <div class="flex flex-col items-end gap-1 text-right">
+        <span
+          class="inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none tracking-wider"
+          style={`background:${t.stampBg};border-color:${t.stampBorder};color:${t.stampText};`}
+        >
+          <span aria-hidden="true">{meta.emblem}</span>
+          <span>{card.rarity}</span>
+        </span>
+        <span
+          class="font-mono-num text-[11px] font-bold leading-none tracking-tight"
+          style={`color:${t.subColor};`}
+        >
+          {card.seasonLabel}
+        </span>
+        {#if isNew}
+          <span class="-rotate-2 rounded bg-[#DC2626] px-1.5 py-0.5 font-mono-num text-[11px] font-extrabold leading-none text-[#FFFFFF]">
+            NEW
+          </span>
+        {:else if imprintTag && !unowned}
+          <span
+            class={`rounded border border-[#FDE047]/80 bg-[#0B0E14]/90 px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none text-[#FDE047] ${
+              animateImprint ? "anim-imprint-stamp" : "imprint-stamp"
+            }`}
+          >
+            {imprintTag}
+          </span>
+        {:else if ownedCount !== undefined && ownedCount > 1}
+          <span class="rounded bg-[#0B0E14]/82 px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none text-[#F8FAFC]">
+            ×{ownedCount}
+          </span>
+        {/if}
+      </div>
     </div>
 
-    <!-- Layer 2 (42% height): Centered sculptural geometric crest + static 6-axis mini-radar + SR+ subtle frame break -->
+    <!-- EXPANSIVE HERO & STAR-SEA STAGE -->
+    <div class="min-h-0 flex-1"></div>
+
+    <!-- LOCKED v5 HYBRID D+C NAMEPLATE ON ONE SHARED HORIZONTAL RAIL -->
     <div
-      class={`relative my-auto flex items-center justify-center rounded-lg border ${
-        isUr
-          ? "border-[#FDE047]/35 bg-[#0B1120]/55 py-2"
-          : isSrPlus
-            ? "border-[#181B20]/14 bg-[#F5F2EB]/65 py-1.5"
-            : "border-[#181B20]/10 bg-[#F5F2EB]/45 py-1.5"
+      class={`relative z-10 text-center ${
+        compact ? "px-2.5 pb-1.5" : "px-3 pb-2"
       }`}
     >
-      <!-- Static 6-axis radar silhouette behind crest -->
-      <svg
-        viewBox="0 0 88 88"
-        class={compact ? "h-[64px] w-[64px]" : "h-[82px] w-[82px]"}
-        aria-hidden="true"
-      >
-        <polygon
-          points="44,8 75.2,26 75.2,62 44,80 12.8,62 12.8,26"
-          fill="none"
-          stroke={isUr ? "rgba(245,242,235,0.16)" : "rgba(24,27,32,0.12)"}
-          stroke-width="1"
-        />
-        <polygon
-          points={miniRadarPoints}
-          fill={safeAccentA}
-          fill-opacity={isUr ? "0.26" : "0.16"}
-          stroke={safeAccentA}
-          stroke-width="1.6"
-        />
-      </svg>
-
-      <!-- Dual-stroke geometric team crest (breaks top inner hairline by 3px on SR+) -->
-      <div
-        class={`absolute flex items-center justify-center ${
-          isSrPlus ? "-translate-y-0.5" : ""
-        }`}
-      >
-        <svg
-          viewBox="0 0 48 48"
-          class={compact ? "h-12 w-12" : "h-[62px] w-[62px]"}
-          aria-hidden="true"
-        >
-          <path
-            d={crestPath}
-            fill={isUr ? "#0F172A" : "#FFFFFF"}
-            fill-opacity={isUr ? "0.88" : "0.9"}
-            stroke={safeAccentA}
-            stroke-width="2.4"
-          />
-          <path
-            d={crestPath}
-            transform="translate(4.8 4.8) scale(0.8)"
-            fill="none"
-            stroke={safeAccentB}
-            stroke-opacity="0.55"
-            stroke-width="1.1"
-          />
-        </svg>
+      <!-- 1. Edition D Full-Rail Open Corner-Lug Bracket framing Syne 800 Handle -->
+      <div class={`v5-dc-bracket ${compact ? "px-[5px] py-0.5" : "px-1.5 py-1"}`}>
         <span
-          class={`absolute font-mono-num text-[11px] font-extrabold tracking-tight ${
-            isUr ? "text-[#F5F2EB]" : "text-[#181B20]"
-          }`}
+          class={`v5-dc-lug top-0 left-0 ${compact ? "h-[5.5px] w-[5.5px]" : "h-[6.5px] w-[6.5px]"}`}
+          style={`border-top:1.25px solid ${t.ruleStrong};border-left:1.25px solid ${t.ruleStrong};`}
+          aria-hidden="true"
+        ></span>
+        <span
+          class={`v5-dc-lug top-0 right-0 ${compact ? "h-[5.5px] w-[5.5px]" : "h-[6.5px] w-[6.5px]"}`}
+          style={`border-top:1.25px solid ${t.ruleStrong};border-right:1.25px solid ${t.ruleStrong};`}
+          aria-hidden="true"
+        ></span>
+        <span
+          class={`v5-dc-lug bottom-0 left-0 ${compact ? "h-[5.5px] w-[5.5px]" : "h-[6.5px] w-[6.5px]"}`}
+          style={`border-bottom:1.25px solid ${t.ruleStrong};border-left:1.25px solid ${t.ruleStrong};`}
+          aria-hidden="true"
+        ></span>
+        <span
+          class={`v5-dc-lug right-0 bottom-0 ${compact ? "h-[5.5px] w-[5.5px]" : "h-[6.5px] w-[6.5px]"}`}
+          style={`border-bottom:1.25px solid ${t.ruleStrong};border-right:1.25px solid ${t.ruleStrong};`}
+          aria-hidden="true"
+        ></span>
+        <span
+          class={`font-syne block max-w-full truncate font-extrabold leading-[0.96] uppercase ${t.inkClass}`}
+          style={handleStyle}
         >
-          {card.teamCode}
+          {card.handle}
         </span>
       </div>
-    </div>
 
-    <!-- Layer 3 (Lower 26%): Handle + Era/Season + Signature Heroes + Personal -3deg Steel Imprint -->
-    <div class="relative flex flex-col gap-0.5">
-      <div class="flex items-center justify-between gap-1">
-        <div class="flex min-w-0 items-center gap-1">
-          <p
-            class={`truncate font-bold leading-snug ${
-              compact ? "text-[14px]" : "text-[17px]"
-            } ${isUr ? "text-[#F5F2EB]" : "text-[#181B20]"}`}
+      <!-- 2. Edition D Centered Transom Beam aligned to exact left/right rail -->
+      <div class={`${compact ? "mt-1" : "mt-1.5"} flex items-center gap-1.5`}>
+        <div class="flex min-w-[8px] flex-1 items-center" aria-hidden="true">
+          <span class="h-[5px] w-[1.5px] shrink-0" style={`background:${t.ruleStrong};`}></span>
+          <span class="h-px flex-1" style={`background:${t.rule};`}></span>
+        </div>
+        <div class="flex min-w-0 max-w-[82%] items-center gap-1">
+          <span
+            class="font-grotesk truncate text-[11px] font-bold leading-tight tracking-[0.06em] uppercase"
+            style={`color:${t.subColor};`}
           >
-            {card.handle}
-          </p>
-          {#if isNew}
-            <span class="shrink-0 rounded bg-[#BE123C] px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none text-[#FFFFFF]">
-              NEW
+            {transomText}
+          </span>
+          <span
+            class="shrink-0 rounded-[2px] px-1 py-[1px] font-mono-num text-[11px] font-bold leading-none uppercase"
+            style={`background:${t.cnSolidBg};color:${t.cnSolidInk};`}
+          >
+            {card.country}
+          </span>
+        </div>
+        <div class="flex min-w-[8px] flex-1 items-center" aria-hidden="true">
+          <span class="h-px flex-1" style={`background:${t.rule};`}></span>
+          <span class="h-[5px] w-[1.5px] shrink-0" style={`background:${t.ruleStrong};`}></span>
+        </div>
+      </div>
+
+      <!-- 3. Edition C Full-Width Editorial Team Ribbon aligned to exact left/right rail -->
+      <div
+        class={`${compact ? "mt-1 h-[20px]" : "mt-1.5 h-[22px]"} flex w-full items-stretch`}
+        style={`background:${t.ribbonBg};border-top:1px solid ${t.rule};border-bottom:1px solid ${t.rule};border-right:1px solid ${t.rule};`}
+      >
+        <span
+          class={`${compact ? "w-[3px]" : "w-[3.5px]"} shrink-0`}
+          style={`background:${t.spineColor};`}
+          aria-hidden="true"
+        ></span>
+        <span
+          class="flex shrink-0 items-center justify-center px-1.5 font-grotesk text-[11px] font-bold leading-none uppercase"
+          style={`background:${t.oaBoxBg};color:${t.oaBoxInk};border-right:1px solid ${t.rule};`}
+        >
+          {#if card.teamCode === "OA"}
+            <svg viewBox="0 0 18 18" class="h-3 w-3" fill="none" aria-hidden="true">
+              <rect x="2.0" y="4.2" width="6.0" height="9.6" rx="1.6" stroke="currentColor" stroke-width="1.6" />
+              <path d="M9.8 13.8 L12.8 4.2 L15.8 13.8 M10.7 11.1 H14.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" />
+            </svg>
+          {:else}
+            {card.teamCode}
+          {/if}
+        </span>
+        <div class="flex min-w-0 flex-1 items-center justify-between gap-1.5 px-1.5">
+          <span
+            class="font-grotesk truncate text-[11px] font-bold leading-none tracking-[0.06em] uppercase"
+            style={`color:${t.primary};`}
+          >
+            {card.teamName}
+          </span>
+          {#if !compact}
+            <span
+              class="shrink-0 font-mono-num text-[11px] font-bold leading-none uppercase"
+              style={`color:${t.microColor};`}
+            >
+              {card.era}
             </span>
           {/if}
         </div>
       </div>
-
-      <p
-        class={`truncate font-mono-num text-[11px] ${
-          isUr ? "text-[#CBD5E1]" : "text-[#474D57]"
-        }`}
-      >
-        {card.era} · {card.region} · {card.seasonLabel}
-      </p>
-
-      {#if !compact && card.signatureHeroes.length > 0}
-        <p
-          class={`truncate text-[11px] ${
-            isUr ? "text-[#94A3B8]" : "text-[#555C66]"
-          }`}
-        >
-          {card.signatureHeroes.slice(0, 2).join(" / ")}
-        </p>
-      {/if}
-
-      {#if imprintTag && !unowned}
-        <span
-          class={`pointer-events-none absolute right-0 -top-5 inline-flex items-center rounded border px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none ${
-            animateImprint ? "anim-imprint-stamp" : "imprint-stamp"
-          } ${
-            isUr
-              ? "border-[#FDE047]/70 bg-[#0F172A]/95 text-[#FDE047]"
-              : "border-[#9A4D00]/70 bg-[#FFFBF5]/95 text-[#9A4D00]"
-          }`}
-        >
-          {imprintTag}
-        </span>
-      {/if}
     </div>
 
-    <!-- Footer (14%): Swiss Catalog Index + Edition + Count / Provenance Dot -->
+    <!-- MINIMAL ARCHIVE FOOTER (Aligned to exact same horizontal rail) -->
     <div
-      class={`flex items-center justify-between gap-1 border-t pt-1.5 font-mono-num text-[11px] ${
-        isUr
-          ? "border-white/15 text-[#CBD5E1]"
-          : "border-[#181B20]/12 text-[#555C66]"
+      class={`relative z-10 flex items-center justify-between gap-1.5 font-mono-num text-[11px] leading-tight ${
+        compact ? "px-2.5 pt-1 pb-1.5" : "px-3 pt-1.5 pb-2"
       }`}
+      style={`border-top:1px solid ${t.divider};color:${t.microColor};`}
     >
-      <span class="truncate" title={EDITION_LABELS[card.edition]}>
-        {compact ? EDITION_LABELS[card.edition] : catalogStamp}
-      </span>
-      <span
-        class={`shrink-0 font-semibold ${isUr ? "text-[#F5F2EB]" : "text-[#181B20]"}`}
-        title={card.ratingSource === "curated" ? "策展精校评分" : "算法估值评分"}
-      >
-        {#if badgeNote}
-          {badgeNote}
-        {:else if ownedCount !== undefined && ownedCount > 0}
-          ×{ownedCount}
-        {:else if unowned}
-          未拥有
-        {:else}
-          {card.ratingSource === "curated" ? "●" : "○"} {card.country}
-        {/if}
-      </span>
+      <span class="truncate font-semibold">{footerLeft}</span>
+      <span class="shrink-0 whitespace-nowrap font-medium">{serialLabel}</span>
     </div>
   </div>
 </button>

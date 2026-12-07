@@ -436,7 +436,7 @@
                       <button
                         type="button"
                         onclick={() => appStore.openModal({ kind: "card", card })}
-                        class="hit-target flex aspect-[5/7] w-full flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-[#181B20]/25 bg-[#EAE5DA]/85 p-3 text-center text-[#555C66] transition hover:border-[#B84400]"
+                        class="hit-target flex aspect-[2/3] w-full flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-[#181B20]/25 bg-[#EAE5DA]/85 p-3 text-center text-[#555C66] transition hover:border-[#B84400]"
                       >
                         <span class="font-mono-num text-[11px] font-bold text-[#474D57]">
                           {card.era} · {card.teamCode}
@@ -647,13 +647,13 @@
       {/if}
     </div>
 
-    <!-- Paginated Card Grid (<= 48 cards in DOM; <640px CardThumbCompact vs >=640px 5:7 CardFace; 0 mix-blend-mode/will-change) -->
+    <!-- Paginated Card Grid (<= 48 cards in DOM; <640px CardThumbCompact vs >=640px 2:3 CardFace; 0 mix-blend-mode/will-change) -->
     {#if pagedCards.length === 0}
       <div class="rounded-2xl border border-dashed border-[#181B20]/20 bg-[#FFFFFF] p-8 text-center text-sm text-[#555C66]">
         当前筛选条件下暂无匹配卡片。
       </div>
     {:else if isMobileViewport}
-      <div class="grid grid-cols-1 gap-2">
+      <div class="grid grid-cols-2 gap-2.5">
         {#each pagedCards as card (card.id)}
           <CardThumbCompact
             {card}

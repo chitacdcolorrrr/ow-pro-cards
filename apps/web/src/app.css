@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
-/* Self-hosted ASCII/symbol WOFF2 subsets (12.33 KB total, 0 external font requests, V6-A) */
+/* Self-hosted ASCII/symbol WOFF2 subsets (23.43 KB total across 5 weights, 0 external font requests) */
 @font-face {
   font-family: "Barlow Condensed";
-  src: url("/fonts/barlow-condensed-800.woff2") format("woff2");
+  src: url("/fonts/barlow-condensed-800.woff2?v=2") format("woff2");
   font-weight: 800;
   font-style: normal;
   font-display: swap;
@@ -43,26 +43,39 @@
   size-adjust: 98%;
 }
 
+@font-face {
+  font-family: "Syne";
+  src: url("/fonts/syne-800.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/fonts/space-grotesk-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
-  --bg-canvas: #F5F2EB;
+  --bg-canvas: #F3EFE6;
   --bg-surface: #FFFFFF;
-  --bg-elevated: #EAE5DA;
+  --bg-elevated: #EAE4D7;
   --bg-foil: #181B20;
-  --bg-foil-deep: #111318;
+  --bg-foil-deep: #101318;
 
-  /* WCAG 2.2 AA verified ink hierarchy on #F5F2EB / #EAE5DA */
   --ink-primary: #181B20;
   --ink-secondary: #474D57;
   --ink-muted: #555C66;
 
-  /* Overwatch architectural engineering orange (AA: #B84400 4.86:1 paper, #AD3F00 4.79:1 elev, #F06A00 5.56:1 foil) */
   --accent-ow-ink: #B84400;
   --accent-ow-ink-elev: #AD3F00;
   --accent-ow-foil: #F06A00;
   --badge-alert: #BE123C;
 
-  /* CVD-safe V3-A 5-tier rarity tokens (all >= 4.5:1 text, >= 3.0:1 graphical border) */
   --rarity-n: #4F5864;
   --rarity-n-bg: #E5E7EB;
   --rarity-n-border: #6B7280;
@@ -80,37 +93,14 @@
   --rarity-ur-ink: #0F172A;
   --rarity-ur-text: #F5F2EB;
 
-  /* Specialized semantic palettes (S2/S4/S5/S7/S8) */
-  --ledger-bg: #EFECE4;
-  --ledger-ink: #5C5449;
-  --rested-bg: #F2F5F1;
-  --rested-ink: #245542;
-  --blitz-wrong-bg: #F5EFEA;
-  --blitz-wrong-ink: #6B4F3B;
-  --blitz-wrong-border: #8C6D56;
-  --wax-bg: #9F1239;
-  --wax-ink: #FFF8F1;
-  --showcase-bg: #F4EFE6;
-  --showcase-card: #FAF7F2;
-  --domain-indep: #3B4A5A;
-  --domain-bayes: #8A4B08;
-  --domain-hot: #2D5A47;
-
-  /* Role semantic accents */
-  --role-tank: #1D4ED8;
-  --role-damage: #B91C1C;
-  --role-support: #047857;
-  --role-flex: #9A3412;
-
-  --line-subtle: rgba(24, 27, 32, 0.12);
-  --line-strong: rgba(24, 27, 32, 0.24);
-
-  --header-h: 58px;
-  --bottom-nav-h: 62px;
+  --header-h: 56px;
+  --bottom-nav-h: 64px;
 
   --font-display: "Barlow Condensed", "Barlow Condensed Fallback", "DIN Condensed", "Arial Narrow", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-syne: "Syne", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font-grotesk: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", sans-serif;
 }
 
 *, *::before, *::after {
@@ -130,14 +120,18 @@ body {
   overflow-y: auto;
 }
 
-/* Warm architectural drafting paper: 0.032 grid + <260B static dot-matrix SVG (0 feTurbulence, 0 fixed attach) */
+::selection {
+  background-color: #181B20;
+  color: #F3EFE6;
+}
+
+/* Warm archival grid table surface (Apex Cards / 100B Cards tabletop feel, 0 backdrop-blur) */
 .ow-paper-ground {
   background-color: var(--bg-canvas);
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Ccircle cx='12' cy='14' r='.7' fill='%23181B20' fill-opacity='.04'/%3E%3Ccircle cx='44' cy='28' r='.6' fill='%23181B20' fill-opacity='.035'/%3E%3Ccircle cx='28' cy='52' r='.7' fill='%23181B20' fill-opacity='.03'/%3E%3C/svg%3E"),
-    linear-gradient(to right, rgba(24, 27, 32, 0.032) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(24, 27, 32, 0.032) 1px, transparent 1px);
-  background-size: 64px 64px, 24px 24px, 24px 24px;
+    linear-gradient(to right, rgba(24, 27, 32, 0.036) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 27, 32, 0.036) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
 :focus-visible {
@@ -156,7 +150,299 @@ body {
   font-feature-settings: "liga" 0;
 }
 
-/* Prismatic UR surface — window-framed refraction on obsidian #0F172A substrate (V1-A) */
+.font-syne {
+  font-family: var(--font-syne);
+  font-style: normal;
+}
+
+.font-grotesk {
+  font-family: var(--font-grotesk);
+  font-style: normal;
+}
+
+/* ==========================================================================
+ * v5 Locked Collector Card System (5:7.5 / 2:3 Physical Stock, Hero Dual-Mask,
+ * Star-Sea Luster & D+C Shared-Rail Nameplate — Zero Stroke / Zero Fake Italic)
+ * ========================================================================== */
+
+.v5-tier-N {
+  background: linear-gradient(155deg, #F4F2EC 0%, #E7E3DA 52%, #DCD7CC 100%);
+  box-shadow:
+    0 12px 26px rgba(15, 18, 26, 0.12),
+    0 2px 6px rgba(15, 18, 26, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 0 0 1px rgba(24, 27, 34, 0.12);
+}
+.v5-tier-N .v5-card-inner {
+  background: radial-gradient(circle at 50% 38%, #FFFFFF 0%, #FAF9F5 58%, #F0EDE5 100%);
+  color: #161A22;
+  box-shadow: inset 0 0 0 1px rgba(24, 27, 34, 0.14);
+}
+
+.v5-tier-R {
+  background: linear-gradient(142deg, #E2EEF9 0%, #8CB5DE 30%, #4E80B8 58%, #CFE2F5 85%, #84ACDA 100%);
+  box-shadow:
+    0 14px 30px rgba(10, 32, 68, 0.24),
+    0 3px 8px rgba(10, 32, 68, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(14, 48, 92, 0.28);
+}
+.v5-tier-R .v5-card-inner {
+  background: radial-gradient(ellipse 88% 62% at 50% 34%, #2D7CD1 0%, #164885 48%, #091E3C 100%);
+  color: #F4F9FF;
+  box-shadow: inset 0 0 0 1px rgba(186, 224, 255, 0.38);
+}
+
+.v5-tier-SR {
+  background: linear-gradient(138deg, #EDE9FE 0%, #A78BFA 28%, #6D28D9 56%, #DDD6FE 84%, #7C3AED 100%);
+  box-shadow:
+    0 16px 34px rgba(46, 16, 101, 0.28),
+    0 4px 10px rgba(46, 16, 101, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 0 0 1px rgba(76, 29, 149, 0.45);
+}
+.v5-tier-SR .v5-card-inner {
+  background: radial-gradient(ellipse 86% 58% at 50% 34%, #5B23A8 0%, #2C1057 52%, #110624 100%);
+  color: #FAF7FF;
+  box-shadow: inset 0 0 0 1px rgba(216, 180, 254, 0.34);
+}
+
+.v5-tier-SSR {
+  background: linear-gradient(135deg, #FFF3CC 0%, #DFB357 24%, #8E621C 52%, #F6DC93 78%, #AD7C29 100%);
+  box-shadow:
+    0 18px 38px rgba(58, 38, 6, 0.32),
+    0 4px 12px rgba(120, 78, 12, 0.22),
+    inset 0 1px 0 rgba(255, 250, 232, 0.9),
+    inset 0 0 0 1px rgba(92, 58, 8, 0.5);
+}
+.v5-tier-SSR .v5-card-inner {
+  background: radial-gradient(ellipse 84% 56% at 50% 34%, #473211 0%, #221708 54%, #100B04 100%);
+  color: #FFFBF0;
+  box-shadow: inset 0 0 0 1px rgba(246, 217, 138, 0.42);
+}
+
+.v5-tier-UR {
+  background: linear-gradient(132deg, #E0F7FF 0%, #67E8F9 18%, #FDE68A 40%, #F0ABFC 62%, #C7D2FE 82%, #67E8F9 100%);
+  box-shadow:
+    0 20px 44px rgba(6, 10, 22, 0.38),
+    0 0 0 1px rgba(103, 232, 249, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+.v5-tier-UR .v5-card-inner {
+  background: radial-gradient(ellipse 84% 56% at 50% 34%, #1A2644 0%, #0C1222 52%, #05070D 100%);
+  color: #F8FAFC;
+  box-shadow: inset 0 0 0 1px rgba(165, 243, 252, 0.32);
+}
+
+.v5-tier-unowned {
+  background: linear-gradient(155deg, #DFDACF 0%, #CFC9BC 100%);
+  box-shadow: inset 0 0 0 1px rgba(24, 27, 34, 0.16);
+}
+.v5-tier-unowned .v5-card-inner {
+  background: radial-gradient(circle at 50% 38%, #F2EFE7 0%, #E7E2D7 100%);
+  color: #242933;
+  box-shadow: inset 0 0 0 1px rgba(24, 27, 34, 0.14);
+}
+
+.v5-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.v5-micro-brush {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.022) 0px,
+    rgba(255, 255, 255, 0.022) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+.v5-tier-N .v5-micro-brush,
+.v5-tier-unowned .v5-micro-brush {
+  background-image: radial-gradient(rgba(24, 27, 34, 0.04) 0.6px, transparent 0.6px);
+  background-size: 6px 6px;
+}
+
+.v5-static-luster {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.v5-tier-R .v5-static-luster {
+  background: linear-gradient(126deg, rgba(255, 255, 255, 0.09) 0%, transparent 34%, transparent 68%, rgba(125, 211, 252, 0.07) 100%);
+}
+.v5-tier-SR .v5-static-luster {
+  background: linear-gradient(124deg, rgba(233, 213, 255, 0.11) 0%, transparent 36%, rgba(192, 132, 252, 0.05) 56%, transparent 72%);
+}
+.v5-tier-SSR .v5-static-luster {
+  background: linear-gradient(125deg, rgba(253, 230, 138, 0.13) 0%, transparent 38%, rgba(245, 158, 11, 0.07) 60%, transparent 76%);
+}
+.v5-tier-UR .v5-static-luster {
+  background: linear-gradient(128deg, transparent 22%, rgba(103, 232, 249, 0.10) 40%, rgba(253, 230, 138, 0.08) 50%, rgba(240, 171, 252, 0.10) 60%, transparent 78%);
+}
+
+/* Official-reference Hero Fine-Line Art Layer (Dual CSS Alpha Mask, Zero Broken-Img Icon) */
+.v5-hero-wrap {
+  position: absolute;
+  left: 50%;
+  top: -0.4%;
+  width: 92%;
+  height: 68.2%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 5;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) 38%,
+    rgba(0, 0, 0, 0.44) 60%,
+    rgba(0, 0, 0, 0.16) 80%,
+    rgba(0, 0, 0, 0) 96%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) 38%,
+    rgba(0, 0, 0, 0.44) 60%,
+    rgba(0, 0, 0, 0.16) 80%,
+    rgba(0, 0, 0, 0) 96%
+  );
+}
+
+.v5-hero-mask {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center top;
+  mask-position: center top;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.v5-tier-unowned .v5-hero-mask {
+  background: linear-gradient(180deg, #3B4250 0%, #525B6B 100%);
+  opacity: 0.26;
+}
+.v5-tier-N .v5-hero-mask {
+  background: linear-gradient(180deg, #161A22 0%, #262C38 100%);
+  opacity: 0.56;
+}
+.v5-tier-R .v5-hero-mask {
+  background: linear-gradient(180deg, #F0F9FF 0%, #BAE6FD 52%, #7DD3FC 100%);
+  opacity: 0.66;
+}
+.v5-tier-SR .v5-hero-mask {
+  background: linear-gradient(180deg, #FAF5FF 0%, #E9D5FF 52%, #C084FC 100%);
+  opacity: 0.66;
+}
+.v5-tier-SSR .v5-hero-mask {
+  background: linear-gradient(180deg, #FFFBEB 0%, #FDE68A 52%, #E5B454 100%);
+  opacity: 0.68;
+}
+.v5-tier-UR .v5-hero-mask {
+  background: linear-gradient(135deg, #F0FDFF 0%, #67E8F9 26%, #FEF08A 56%, #F0ABFC 88%);
+  opacity: 0.72;
+}
+
+.v5-foil-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+.v5-card-interactive:hover .v5-foil-sheen,
+.v5-card-interactive.is-tilting .v5-foil-sheen {
+  opacity: 1;
+}
+.v5-tier-N .v5-foil-sheen {
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 35%), rgba(255, 255, 255, 0.36) 0%, transparent 55%);
+}
+.v5-tier-R .v5-foil-sheen {
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 35%), rgba(186, 230, 253, 0.26) 0%, transparent 54%), linear-gradient(122deg, transparent 28%, rgba(224, 242, 254, 0.14) 46%, transparent 62%);
+}
+.v5-tier-SR .v5-foil-sheen {
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 35%), rgba(233, 213, 255, 0.28) 0%, transparent 52%), linear-gradient(118deg, transparent 24%, rgba(216, 180, 254, 0.16) 44%, rgba(125, 211, 252, 0.08) 52%, transparent 66%);
+}
+.v5-tier-SSR .v5-foil-sheen {
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 35%), rgba(254, 240, 184, 0.30) 0%, transparent 52%), linear-gradient(116deg, transparent 22%, rgba(253, 230, 138, 0.20) 44%, rgba(255, 255, 255, 0.09) 50%, transparent 64%);
+}
+.v5-tier-UR .v5-foil-sheen {
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 35%), rgba(255, 255, 255, 0.22) 0%, transparent 48%), linear-gradient(118deg, transparent 16%, rgba(103, 232, 249, 0.18) 36%, rgba(253, 230, 138, 0.18) 47%, rgba(240, 171, 252, 0.20) 58%, transparent 74%);
+}
+
+/* Clean Metallic Fill — Preserves accessible fallback color for WCAG while rendering foil gradient */
+.v5-ink-gold {
+  color: #FFF7DC;
+  background: linear-gradient(180deg, #FFF7DC 0%, #F1CE74 58%, #C99335 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.v5-ink-prism {
+  color: #F8FAFC;
+  background: linear-gradient(115deg, #F8FAFC 12%, #A5F3FC 44%, #FEF08A 70%, #F5D0FE 94%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* 3D Flip + Hover Tilt Stage for CardShowcase */
+.v5-card-scene {
+  perspective: 1100px;
+}
+.v5-card-3d {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  transform-style: preserve-3d;
+  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.v5-card-scene.is-tilting .v5-card-3d {
+  transition: transform 60ms linear;
+}
+.v5-card-3d.is-flipped {
+  transform: rotateY(180deg);
+}
+.v5-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.v5-card-back {
+  transform: rotateY(180deg);
+}
+
+/* Shared-Rail D+C Nameplate Geometry */
+.v5-dc-bracket {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+.v5-dc-lug {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Prismatic UR accent */
 .ur-prism-bg {
   background: linear-gradient(125deg, #CFFAFE 0%, #FEF3C7 48%, #FAE8FF 100%);
   color: var(--rarity-ur-ink);
@@ -164,58 +450,115 @@ body {
 
 .ur-obsidian-card {
   background:
-    repeating-linear-gradient(
-      88deg,
-      rgba(255, 255, 255, 0.025) 0px,
-      rgba(255, 255, 255, 0.025) 1px,
-      transparent 1px,
-      transparent 5px
-    ),
-    linear-gradient(155deg, #162137 0%, #0F172A 56%, #0B1120 100%);
+    linear-gradient(128deg, rgba(34, 211, 238, 0.12) 0%, rgba(253, 224, 71, 0.08) 50%, rgba(217, 70, 239, 0.12) 100%),
+    linear-gradient(155deg, #162137 0%, #0F172A 56%, #090E1A 100%);
   color: var(--rarity-ur-text);
 }
 
-.ur-prism-ring {
-  background: conic-gradient(from 40deg, #06B6D4, #F59E0B, #D946EF, #06B6D4);
-}
-
-/* Rarity top-bar geometric stripe patterns (channel 3 CVD redundancy) */
 .stripe-sr {
-  background: repeating-linear-gradient(
-    -45deg,
-    #7E22CE 0px,
-    #7E22CE 6px,
-    #A855F7 6px,
-    #A855F7 10px
-  );
+  background: repeating-linear-gradient(-45deg, #7E22CE 0px, #7E22CE 6px, #A855F7 6px, #A855F7 10px);
 }
 
 .stripe-ssr {
   background: linear-gradient(90deg, #B45309 0%, #F59E0B 50%, #B45309 100%);
 }
 
-/* Matte titanium foil pack aesthetic */
-.foil-pack-surface {
-  background: linear-gradient(155deg, #252A34 0%, #181B20 55%, #101217 100%);
-  color: #F5F2EB;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 20px 44px rgba(24, 27, 32, 0.24),
-    0 2px 6px rgba(24, 27, 32, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-
-.foil-hazard-strip {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--pack-accent, var(--accent-ow-foil)),
-    var(--pack-accent, var(--accent-ow-foil)) 9px,
-    #181B20 9px,
-    #181B20 16px
+/* Diagonal Prizm metallic sheen band across card art */
+.card-prizm-sheen {
+  pointer-events: none;
+  background: linear-gradient(
+    118deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.11) 41%,
+    rgba(255, 255, 255, 0.03) 48%,
+    transparent 62%
   );
 }
 
-/* GPU-only scaleX progress bars (0 width layout transitions, V-F12) */
+/* ==========================================================================
+ * Physical Booster Pack: Crimped Foil Teeth, Matte Metallic Sheen & 3D Flip
+ * ========================================================================== */
+
+.foil-pack-surface {
+  background: linear-gradient(155deg, #272D38 0%, #171B22 54%, #0E1117 100%);
+  color: #F5F2EB;
+  box-shadow:
+    0 24px 48px rgba(20, 23, 30, 0.3),
+    0 4px 12px rgba(20, 23, 30, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Physical sawtooth foil crimps at top & bottom of booster pack */
+.pack-crimp-top,
+.pack-crimp-bottom {
+  position: relative;
+  height: 11px;
+  width: 100%;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.14) 0px,
+      rgba(255, 255, 255, 0.14) 2px,
+      rgba(0, 0, 0, 0.35) 2px,
+      rgba(0, 0, 0, 0.35) 5px
+    ),
+    #14171D;
+}
+
+.pack-crimp-top {
+  clip-path: polygon(
+    0% 100%, 0% 32%, 3.3% 0%, 6.6% 32%, 10% 0%, 13.3% 32%, 16.6% 0%, 20% 32%,
+    23.3% 0%, 26.6% 32%, 30% 0%, 33.3% 32%, 36.6% 0%, 40% 32%, 43.3% 0%,
+    46.6% 32%, 50% 0%, 53.3% 32%, 56.6% 0%, 60% 32%, 63.3% 0%, 66.6% 32%,
+    70% 0%, 73.3% 32%, 76.6% 0%, 80% 32%, 83.3% 0%, 86.6% 32%, 90% 0%,
+    93.3% 32%, 96.6% 0%, 100% 32%, 100% 100%
+  );
+}
+
+.pack-crimp-bottom {
+  clip-path: polygon(
+    0% 0%, 100% 0%, 100% 68%, 96.6% 100%, 93.3% 68%, 90% 100%, 86.6% 68%,
+    83.3% 100%, 80% 68%, 76.6% 100%, 73.3% 68%, 70% 100%, 66.6% 68%,
+    63.3% 100%, 60% 68%, 56.6% 100%, 53.3% 68%, 50% 100%, 46.6% 68%,
+    43.3% 100%, 40% 68%, 36.6% 100%, 33.3% 68%, 30% 100%, 26.6% 68%,
+    23.3% 100%, 20% 68%, 16.6% 100%, 13.3% 68%, 10% 100%, 6.6% 68%,
+    3.3% 100%, 0% 68%
+  );
+}
+
+.pack-crimp-mini {
+  height: 5px;
+}
+
+.pack-flip-scene {
+  perspective: 1200px;
+}
+
+.pack-flip-inner {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pack-flip-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.pack-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.pack-flip-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
+
+/* ==========================================================================
+ * Layout & Touch Targets
+ * ========================================================================== */
+
 .scale-bar {
   transform-origin: left center;
   transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -231,11 +574,14 @@ body {
   transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Touch hit-area expander (>=44px on coarse pointer, >=32px on desktop; 100% buttons, V-F10) */
+/* Touch hit-area expander (>=44px coarse pointer, >=32px desktop; never overrides absolute/fixed) */
 .hit-target {
-  position: relative;
   min-width: 32px;
   min-height: 32px;
+}
+
+.hit-target:not(.absolute):not(.fixed) {
+  position: relative;
 }
 
 @media (pointer: coarse) {
@@ -252,7 +598,7 @@ body {
   pointer-events: auto;
 }
 
-/* Top bar 3-column grid (zero collision down to 320px) */
+/* Centered 3-column header with zero overlap down to 320px */
 .ow-topbar-grid {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -261,83 +607,47 @@ body {
   min-height: var(--header-h);
 }
 
-/* Responsive hqh return link collapse on narrow or landscape viewports */
-.hqh-return-suffix {
-  display: inline;
-}
-
-@media (max-width: 480px), (max-height: 500px) {
-  .hqh-return-suffix {
-    display: none;
+@media (min-width: 640px) {
+  .ow-topbar-grid {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   }
 }
 
-/* Pack stage responsive layout: mobile centered -> desktop >=900px 58:42 workbench (V2-A) -> landscape 44:56 */
-.pack-stage-layout {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1rem;
-}
-
-.pack-stage-visual {
-  width: 100%;
+/* Centered single-column tabletop stage (Apex Cards / 100B Cards discipline) */
+.pack-table-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-}
-
-.pack-stage-controls {
+  gap: 1.15rem;
   width: 100%;
-  max-width: 560px;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  min-height: calc(100dvh - var(--header-h) - var(--bottom-nav-h) - 28px);
+  padding: 0.75rem 1rem 1.25rem;
 }
 
-@media (min-width: 900px) and (min-height: 501px) {
-  .pack-stage-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
-    align-items: start;
-    gap: 1.75rem;
-  }
-
-  .pack-stage-visual {
-    padding: 1.25rem 0;
-  }
-
-  .pack-stage-controls {
-    max-width: none;
-  }
-}
-
+/* Landscape compact phones (e.g. 844x390): switch cleanly to side-by-side pack + dock */
 @media (max-height: 500px) and (min-width: 560px) {
   :root {
-    --header-h: 48px;
+    --header-h: 44px;
     --bottom-nav-h: 52px;
   }
 
-  .pack-stage-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
-    align-items: start;
-    gap: 1rem;
+  .pack-table-stage {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 1.5rem;
+    min-height: calc(100dvh - var(--header-h) - var(--bottom-nav-h) - 16px);
+    padding: 0.25rem 1rem 3.5rem;
   }
 
-  .pack-stage-controls {
-    max-width: none;
+  .pack-hero-shell {
+    width: 174px !important;
   }
 
-  .pack-foil-card {
-    max-width: 210px !important;
-    min-height: 236px !important;
-  }
-
-  .anticipating-stage {
-    min-height: 220px !important;
-    padding: 1rem !important;
+  .pack-hero-body {
+    min-height: 214px !important;
   }
 }
 
@@ -346,13 +656,13 @@ body {
  * ========================================================================== */
 
 .pack-foil-card.is-pressing {
-  transform: scale(0.992);
+  transform: scale(0.988);
   transition: transform 60ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 @keyframes ow-tear-rebound {
-  0% { transform: rotate(-0.8deg); }
-  55% { transform: rotate(0.3deg); }
+  0% { transform: rotate(-0.9deg); }
+  55% { transform: rotate(0.35deg); }
   100% { transform: rotate(0deg); }
 }
 
@@ -380,7 +690,6 @@ body {
   animation: ow-seal-flash 180ms ease-out both;
 }
 
-/* M06: Anti-Soft-LDW matte archival ledger (zero bounce / zero overshoot) */
 @keyframes ow-ledger-enter {
   from {
     opacity: 0;
@@ -396,7 +705,6 @@ body {
   animation: ow-ledger-enter 180ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
-/* M07: Neutral titanium-orange anticipation & dynamic --silence-ms dip */
 @keyframes ow-anticipation-pulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.03); }
@@ -415,7 +723,7 @@ body {
   animation: ow-pre-reveal-dip var(--silence-ms, 110ms) cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
-/* M08: S2 5-tier CVD three-channel hover/focus shimmer (strictly pseudo-element opacity, 0 box-shadow anim) */
+/* M08: 5-tier CVD three-channel hover/focus shimmer on anonymous card back */
 .card-back-tile {
   position: relative;
   isolation: isolate;
@@ -425,53 +733,49 @@ body {
 .card-back-shimmer {
   pointer-events: none;
   position: absolute;
-  inset: 6px;
-  border-radius: 10px;
+  inset: 8px;
+  border-radius: 14px;
   opacity: 0;
   transition: opacity 280ms ease-out;
 }
 
 .card-back-tile[data-shimmer-active="true"] .card-back-shimmer {
-  opacity: 0.72;
+  opacity: 0.78;
 }
 
-/* N: left/right 30% short thin bars (static) */
 .shimmer-N {
   background:
     linear-gradient(#8C95A0, #8C95A0) left center / 2px 30% no-repeat,
     linear-gradient(#8C95A0, #8C95A0) right center / 2px 30% no-repeat;
 }
 
-/* R: top & bottom double bright sky-cyan ridges */
 .shimmer-R {
   background:
     linear-gradient(90deg, transparent 10%, #38BDF8 50%, transparent 90%) top center / 100% 3px no-repeat,
     linear-gradient(90deg, transparent 10%, #38BDF8 50%, transparent 90%) bottom center / 100% 3px no-repeat;
 }
 
-/* SR: four-corner L surveyor brackets (1.6s gentle breath) */
 .shimmer-SR {
   background:
-    linear-gradient(#A855F7, #A855F7) top left / 22px 2.5px no-repeat,
-    linear-gradient(#A855F7, #A855F7) top left / 2.5px 22px no-repeat,
-    linear-gradient(#A855F7, #A855F7) top right / 22px 2.5px no-repeat,
-    linear-gradient(#A855F7, #A855F7) top right / 2.5px 22px no-repeat,
-    linear-gradient(#A855F7, #A855F7) bottom left / 22px 2.5px no-repeat,
-    linear-gradient(#A855F7, #A855F7) bottom left / 2.5px 22px no-repeat,
-    linear-gradient(#A855F7, #A855F7) bottom right / 22px 2.5px no-repeat,
-    linear-gradient(#A855F7, #A855F7) bottom right / 2.5px 22px no-repeat;
+    linear-gradient(#A855F7, #A855F7) top left / 24px 2.5px no-repeat,
+    linear-gradient(#A855F7, #A855F7) top left / 2.5px 24px no-repeat,
+    linear-gradient(#A855F7, #A855F7) top right / 24px 2.5px no-repeat,
+    linear-gradient(#A855F7, #A855F7) top right / 2.5px 24px no-repeat,
+    linear-gradient(#A855F7, #A855F7) bottom left / 24px 2.5px no-repeat,
+    linear-gradient(#A855F7, #A855F7) bottom left / 2.5px 24px no-repeat,
+    linear-gradient(#A855F7, #A855F7) bottom right / 24px 2.5px no-repeat,
+    linear-gradient(#A855F7, #A855F7) bottom right / 2.5px 24px no-repeat;
 }
 
 @keyframes ow-shimmer-breath {
   0%, 100% { opacity: 0.48; }
-  50% { opacity: 0.88; }
+  50% { opacity: 0.9; }
 }
 
 .card-back-tile[data-shimmer-active="true"] .shimmer-SR {
   animation: ow-shimmer-breath 1.6s ease-in-out infinite;
 }
 
-/* SSR: full double gold frame (1.2s breath) */
 .shimmer-SSR {
   border: 2px solid #F59E0B;
   outline: 1px solid rgba(245, 158, 11, 0.55);
@@ -482,7 +786,6 @@ body {
   animation: ow-shimmer-breath 1.2s ease-in-out infinite;
 }
 
-/* UR: full double prismatic frame + 45deg refraction band (1.0s pulse) */
 .shimmer-UR {
   border: 2px solid #22D3EE;
   background: linear-gradient(
@@ -503,7 +806,7 @@ body {
 @keyframes ow-card-enter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
+    transform: translateY(14px) scale(0.96);
   }
   to {
     opacity: 1;
@@ -512,10 +815,10 @@ body {
 }
 
 .anim-card-enter {
-  animation: ow-card-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ow-card-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* M10: Single diagonal foil blade sweep on SSR/UR reveal finale */
+/* M10: Single diagonal foil blade sweep */
 @keyframes ow-foil-blade {
   from {
     opacity: 0.85;
@@ -540,7 +843,7 @@ body {
   animation: ow-foil-blade 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* M11: Honest 18% overload micro-tremor (<=1.5px on card body only) */
+/* M11: Honest 18% overload micro-tremor */
 @keyframes ow-overload-tremor {
   0%, 100% { transform: translate3d(0, 0, 0); }
   25% { transform: translate3d(-1.5px, 0.5px, 0); }
@@ -552,13 +855,13 @@ body {
   animation: ow-overload-tremor 90ms linear infinite;
 }
 
-/* M12: Single-card 220% translate3d holo stage (ONLY for active spotlight / modal card, NEVER in 48-card grids!) */
+/* M12: Single-card 3D holo tilt stage */
 .card-holo-stage {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border-radius: 0.75rem;
-  transform: perspective(900px) rotateX(calc(var(--ny, 0) * var(--tilt-deg, 8deg) * -1)) rotateY(calc(var(--nx, 0) * var(--tilt-deg, 8deg)));
+  border-radius: 1.25rem;
+  transform: perspective(980px) rotateX(calc(var(--ny, 0) * var(--tilt-deg, 7deg) * -1)) rotateY(calc(var(--nx, 0) * var(--tilt-deg, 7deg)));
   transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -577,108 +880,59 @@ body {
     125deg,
     transparent 30%,
     rgba(255, 255, 255, 0.34) 44%,
-    rgba(207, 250, 254, 0.26) 50%,
-    rgba(250, 232, 255, 0.24) 56%,
+    rgba(207, 250, 254, 0.24) 50%,
+    rgba(250, 232, 255, 0.22) 56%,
     transparent 70%
   );
   transform: translate3d(calc(var(--nx, 0) * -28%), calc(var(--ny, 0) * -24%), 0);
 }
 
 @keyframes ow-holo-first-sweep {
-  0% {
-    opacity: 0;
-    transform: translate3d(-34%, -28%, 0);
-  }
-  20% {
-    opacity: 0.38;
-  }
-  80% {
-    opacity: 0.34;
-  }
-  100% {
-    opacity: 0.16;
-    transform: translate3d(26%, 22%, 0);
-  }
+  0% { opacity: 0; transform: translate3d(-34%, -28%, 0); }
+  20% { opacity: 0.36; }
+  80% { opacity: 0.32; }
+  100% { opacity: 0.14; transform: translate3d(26%, 22%, 0); }
 }
 
 .card-holo-glare.anim-first-sweep {
   animation: ow-holo-first-sweep 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* M13: Ex-libris -3deg steel imprint stamp */
+/* M13 / M14 / M15 / M16 */
 @keyframes ow-imprint-stamp {
-  0% {
-    opacity: 0;
-    transform: scale(1.42) rotate(-6deg);
-  }
-  55% {
-    opacity: 1;
-    transform: scale(0.96) rotate(-3deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(-3deg);
-  }
+  0% { opacity: 0; transform: scale(1.42) rotate(-6deg); }
+  55% { opacity: 1; transform: scale(0.96) rotate(-3deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-3deg); }
 }
 
-.imprint-stamp {
-  transform: rotate(-3deg);
-}
+.imprint-stamp { transform: rotate(-3deg); }
+.anim-imprint-stamp { animation: ow-imprint-stamp 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-.anim-imprint-stamp {
-  animation: ow-imprint-stamp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* M14: Micro-Folio -5deg wax seal press */
 @keyframes ow-wax-seal {
-  0% {
-    opacity: 0;
-    transform: scale(0.22) rotate(-8deg);
-  }
-  35% {
-    opacity: 1;
-    transform: scale(1.06) rotate(-8deg);
-  }
-  60% {
-    transform: scale(1.42) rotate(-8deg);
-  }
-  82% {
-    transform: scale(0.95) rotate(-5deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(-5deg);
-  }
+  0% { opacity: 0; transform: scale(0.22) rotate(-8deg); }
+  35% { opacity: 1; transform: scale(1.06) rotate(-8deg); }
+  60% { transform: scale(1.42) rotate(-8deg); }
+  82% { transform: scale(0.95) rotate(-5deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-5deg); }
 }
 
-.wax-seal-badge {
-  transform: rotate(-5deg);
-}
+.wax-seal-badge { transform: rotate(-5deg); }
+.anim-wax-seal { animation: ow-wax-seal 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-.anim-wax-seal {
-  animation: ow-wax-seal 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* M15: 5v5 Roster cascade hop */
 @keyframes ow-roster-hop {
   0% { transform: translateY(0) scale(1); }
   45% { transform: translateY(-5px) scale(1.035); }
   100% { transform: translateY(0) scale(1); }
 }
 
-.anim-roster-hop {
-  animation: ow-roster-hop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+.anim-roster-hop { animation: ow-roster-hop 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-/* M16: Supply <45s 0.5Hz gentle pulse & <=5.0s Harrison reverse stripe sprint */
 @keyframes ow-supply-pulse {
   0%, 100% { opacity: 0.65; }
   50% { opacity: 1; }
 }
 
-.anim-supply-pulse {
-  animation: ow-supply-pulse 2s ease-in-out infinite;
-}
+.anim-supply-pulse { animation: ow-supply-pulse 2s ease-in-out infinite; }
 
 @keyframes ow-harrison-reverse {
   0% { transform: translate3d(0, 0, 0); }
@@ -698,7 +952,7 @@ body {
   animation: ow-harrison-reverse 520ms linear infinite;
 }
 
-/* Modal scroll overflow gradient masks (U-P2-2) */
+/* Modal scroll overflow gradient masks */
 .modal-scroll-area {
   position: relative;
   overflow-y: auto;
@@ -728,15 +982,9 @@ body {
   background: linear-gradient(to top, var(--bg-surface), rgba(255, 255, 255, 0));
 }
 
-/* ==========================================================================
- * V-F11 Vestibular-Safe Emotion-Preserving Reduced Motion
- * (REMOVED destructive 0.01ms global wipe! Disables spatial displacement/tilt/spin,
- *  preserves 140-260ms pure opacity & color/border revelation.)
- * ========================================================================== */
+/* Vestibular-safe emotion-preserving reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto !important;
-  }
+  html { scroll-behavior: auto !important; }
 
   .anim-anticipation,
   .anim-silence-dip,
@@ -762,17 +1010,15 @@ body {
     animation: ow-rm-fade 180ms ease-out both !important;
   }
 
-  .card-holo-stage {
-    transform: none !important;
-    transition: opacity 180ms ease, border-color 180ms ease !important;
-  }
-
-  .card-holo-glare {
+  .card-holo-stage,
+  .card-holo-glare,
+  .pack-foil-card.is-pressing,
+  .pack-flip-inner {
     transform: none !important;
   }
 
-  .pack-foil-card.is-pressing {
-    transform: none !important;
+  .v5-card-3d {
+    transition: none !important;
   }
 }
 
@@ -800,7 +1046,6 @@ body {
   to { opacity: 1; }
 }
 
-/* Static SVG container fills cleanly */
 .static-svg-host > svg {
   display: block;
   width: 100%;

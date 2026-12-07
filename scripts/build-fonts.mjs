@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Pure Node ESM self-hosted WOFF2 subset builder (V6-A: <= 24 KB total, 0 external font requests).
-// Uses local pyftsubset (fonttools[woff]) over @fontsource offline source WOFF2 packages.
+// Pure Node ESM self-hosted WOFF2 subset builder (<= 32 KB CI hard cap, 0 external font requests).
+// Uses local pyftsubset + fonttools varLib.instancer over offline @fontsource & scripts/vendor-fonts WOFF2s.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,11 +12,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, "apps", "web", "public", "fonts");
 
-const MAX_TOTAL_WOFF2_BYTES = 24 * 1024; // Direction 2 V6-A target <= 24 KB (CI hard cap 32 KB)
+const MAX_TOTAL_WOFF2_BYTES = 32 * 1024; // CI hard cap 32 KB across all 5 WOFF2 weights
 
-const BARLOW_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-/:.#%×· ";
+const BARLOW_CHARS =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%×·_'!?&() ";
 const JBMONO_CHARS =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]{}*_,!?=~<>|·×→←★✓— ";
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]{}*_,!?=~<>|·×→←★✓—– ";
+const SYNE_CHARS =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]_·!?&'\"çé– ";
+const GROTESK_CHARS =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]_·!?&'\"çé– ";
 
 const JOBS = [
   {
@@ -54,12 +60,24 @@ const JOBS = [
     ),
     text: JBMONO_CHARS,
   },
+  {
+    name: "syne-800.woff2",
+    src: path.join(ROOT, "scripts", "vendor-fonts", "syne-latin-var.woff2"),
+    text: SYNE_CHARS,
+    instanceAxis: "wght=800",
+  },
+  {
+    name: "space-grotesk-700.woff2",
+    src: path.join(ROOT, "scripts", "vendor-fonts", "space-grotesk-latin-var.woff2"),
+    text: GROTESK_CHARS,
+    instanceAxis: "wght=700",
+  },
 ];
 
-function findPyftsubset() {
+function findBin(name) {
   const candidates = [
-    path.join(process.env.HOME || "", ".local", "bin", "pyftsubset"),
-    "pyftsubset",
+    path.join(process.env.HOME || "", ".local", "bin", name),
+    name,
   ];
   for (const bin of candidates) {
     try {
@@ -70,46 +88,62 @@ function findPyftsubset() {
     }
   }
   throw new Error(
-    "pyftsubset not found. Install via: uv tool install 'fonttools[woff]'",
+    `${name} not found. Install via: uv tool install 'fonttools[woff]'`,
   );
 }
 
 function run() {
-  const pyftsubset = findPyftsubset();
+  const pyftsubset = findBin("pyftsubset");
+  const fonttools = findBin("fonttools");
   fs.mkdirSync(OUT_DIR, { recursive: true });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-fonts-"));
 
   let totalBytes = 0;
-  for (const job of JOBS) {
-    if (!fs.existsSync(job.src)) {
-      throw new Error(`Missing source font file: ${job.src}`);
+  try {
+    for (const job of JOBS) {
+      if (!fs.existsSync(job.src)) {
+        throw new Error(`Missing source font file: ${job.src}`);
+      }
+      let subsetInput = job.src;
+      if (job.instanceAxis) {
+        const instPath = path.join(tmpDir, `inst-${job.name}`);
+        execFileSync(
+          fonttools,
+          ["varLib.instancer", job.src, job.instanceAxis, "-o", instPath],
+          { stdio: "inherit" },
+        );
+        subsetInput = instPath;
+      }
+      const outPath = path.join(OUT_DIR, job.name);
+      execFileSync(
+        pyftsubset,
+        [
+          subsetInput,
+          `--text=${job.text}`,
+          "--flavor=woff2",
+          "--layout-features=tnum,lnum",
+          "--no-hinting",
+          "--desubroutinize",
+          `--output-file=${outPath}`,
+        ],
+        { stdio: "inherit" },
+      );
+      const sz = fs.statSync(outPath).size;
+      totalBytes += sz;
+      console.log(
+        `[build-fonts] ${job.name.padEnd(28)} ${(sz / 1024).toFixed(2)} KB (${sz} B)`,
+      );
     }
-    const outPath = path.join(OUT_DIR, job.name);
-    execFileSync(
-      pyftsubset,
-      [
-        job.src,
-        `--text=${job.text}`,
-        "--flavor=woff2",
-        "--layout-features=tnum,lnum",
-        "--no-hinting",
-        "--desubroutinize",
-        `--output-file=${outPath}`,
-      ],
-      { stdio: "inherit" },
-    );
-    const sz = fs.statSync(outPath).size;
-    totalBytes += sz;
-    console.log(
-      `[build-fonts] ${job.name.padEnd(28)} ${(sz / 1024).toFixed(2)} KB (${sz} B)`,
-    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
   console.log(
-    `[build-fonts] TOTAL WOFF2 = ${(totalBytes / 1024).toFixed(2)} KB (${totalBytes} B <= 24.00 KB target)`,
+    `[build-fonts] TOTAL WOFF2 = ${(totalBytes / 1024).toFixed(2)} KB (${totalBytes} B <= 32.00 KB cap)`,
   );
   if (totalBytes > MAX_TOTAL_WOFF2_BYTES) {
     throw new Error(
-      `WOFF2 budget exceeded: ${totalBytes} B > ${MAX_TOTAL_WOFF2_BYTES} B (24 KB)`,
+      `WOFF2 budget exceeded: ${totalBytes} B > ${MAX_TOTAL_WOFF2_BYTES} B (32 KB)`,
     );
   }
 }
