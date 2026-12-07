@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+.svelte-kit/
+.wrangler/
+
+# Logs & caches
+*.log
+npm-debug.log*
+.vitest/
+coverage/
+.DS_Store
+
+# Local secrets & env
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Analysis & raw exports
+analysis/raw/
+*.sqlite
+*.db

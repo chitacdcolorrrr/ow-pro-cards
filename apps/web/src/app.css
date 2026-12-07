@@ -1,0 +1,285 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #F5F2EB;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #EAE5DA;
+  --bg-foil: #181B20;
+  --bg-foil-deep: #111318;
+
+  /* WCAG 2.2 AA verified ink hierarchy on #F5F2EB / #EAE5DA */
+  --ink-primary: #181B20;
+  --ink-secondary: #474D57;
+  --ink-muted: #555C66;
+
+  /* Overwatch architectural engineering orange (AA >= 4.86:1 paper, 5.43:1 white) */
+  --accent-ow-ink: #B84400;
+  --accent-ow-foil: #F06A00;
+  --badge-alert: #BE123C;
+
+  /* Rarity inks on light paper (all >= 5.4:1; UR dark ink on prismatic band >= 7:1) */
+  --rarity-n: #4F5864;
+  --rarity-r: #1A56DB;
+  --rarity-sr: #7E22CE;
+  --rarity-ssr: #9A4D00;
+  --rarity-ssr-foil: #F59E0B;
+  --rarity-ur-ink: #0F172A;
+
+  /* Role semantic accents */
+  --role-tank: #1D4ED8;
+  --role-damage: #B91C1C;
+  --role-support: #047857;
+  --role-flex: #9A3412;
+
+  --line-subtle: rgba(24, 27, 32, 0.12);
+  --line-strong: rgba(24, 27, 32, 0.24);
+
+  --header-h: 58px;
+  --bottom-nav-h: 62px;
+
+  --font-display: "DIN Condensed", "Bahnschrift", "Arial Narrow", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  /* Explicitly keep vertical scrolling available on small/landscape viewports */
+  overflow-y: auto;
+}
+
+.ow-paper-ground {
+  background-color: var(--bg-canvas);
+  background-image:
+    linear-gradient(to right, rgba(24, 27, 32, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 27, 32, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-ow-ink);
+  outline-offset: 2px;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Prismatic UR surface — unmistakably distinct from SR purple */
+.ur-prism-bg {
+  background: linear-gradient(125deg, #CFFAFE 0%, #FEF3C7 48%, #FAE8FF 100%);
+  color: var(--rarity-ur-ink);
+}
+
+.ur-prism-ring {
+  background: conic-gradient(from 40deg, #06B6D4, #F59E0B, #D946EF, #06B6D4);
+}
+
+/* Matte titanium foil pack aesthetic */
+.foil-pack-surface {
+  background: linear-gradient(155deg, #252A34 0%, #181B20 55%, #101217 100%);
+  color: #F5F2EB;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 20px 44px rgba(24, 27, 32, 0.24),
+    0 2px 6px rgba(24, 27, 32, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.foil-hazard-strip {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--accent-ow-foil),
+    var(--accent-ow-foil) 9px,
+    #181B20 9px,
+    #181B20 16px
+  );
+}
+
+/* Touch hit-area expander (>=44px on coarse pointer, >=32px on desktop) */
+.hit-target {
+  position: relative;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+@media (pointer: coarse) {
+  .hit-target {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.hit-target::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+/* Top bar 3-column grid (zero collision down to 320px) */
+.ow-topbar-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--header-h);
+}
+
+/* Responsive hqh return link collapse on narrow or landscape viewports */
+.hqh-return-suffix {
+  display: inline;
+}
+
+@media (max-width: 480px), (max-height: 500px) {
+  .hqh-return-suffix {
+    display: none;
+  }
+}
+
+/* Landscape dual-column pack stage (fixes 844x390 & 667x375 clipping P0-1) */
+.pack-stage-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.pack-stage-visual {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pack-stage-controls {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+@media (max-height: 500px) and (min-width: 560px) {
+  :root {
+    --header-h: 48px;
+    --bottom-nav-h: 52px;
+  }
+
+  .pack-stage-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 0.44fr) minmax(0, 0.56fr);
+    align-items: start;
+    gap: 1rem;
+  }
+
+  .pack-stage-controls {
+    max-width: none;
+  }
+
+  .pack-foil-card {
+    max-width: 210px !important;
+    min-height: 236px !important;
+  }
+}
+
+/* Anticipation & Overload Reversal visual motion */
+@keyframes ow-anticipation-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+
+@keyframes ow-pre-reveal-dip {
+  0% { transform: scale(1.03); }
+  100% { transform: scale(0.96); }
+}
+
+@keyframes ow-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.anim-anticipation {
+  animation: ow-anticipation-pulse 0.52s ease-in-out infinite;
+}
+
+.anim-silence-dip {
+  animation: ow-pre-reveal-dip 0.14s ease-out forwards;
+}
+
+.anim-card-enter {
+  animation: ow-card-enter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Modal scroll overflow gradient masks (U-P2-2) */
+.modal-scroll-area {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-fade-top,
+.modal-fade-bottom {
+  pointer-events: none;
+  position: sticky;
+  left: 0;
+  right: 0;
+  height: 18px;
+  z-index: 4;
+  transition: opacity 150ms ease;
+}
+
+.modal-fade-top {
+  top: 0;
+  margin-bottom: -18px;
+  background: linear-gradient(to bottom, var(--bg-surface), rgba(255, 255, 255, 0));
+}
+
+.modal-fade-bottom {
+  bottom: 0;
+  margin-top: -18px;
+  background: linear-gradient(to top, var(--bg-surface), rgba(255, 255, 255, 0));
+}
+
+/* Accessibility: honor prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .anim-anticipation,
+  .anim-silence-dip,
+  .anim-card-enter {
+    animation: none !important;
+  }
+
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Static SVG container fills cleanly */
+.static-svg-host > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

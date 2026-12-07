@@ -1,0 +1,29 @@
+{
+  "name": "ow-pro-cards",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:core": "npm run build --workspace=@ow-pro-cards/core",
+    "build:catalog": "node scripts/build-catalog.mjs && node scripts/generate-svg-patterns.mjs",
+    "verify:catalog": "node scripts/verify-catalog.mjs",
+    "dev": "npm run dev --workspace=@ow-pro-cards/web",
+    "build": "npm run build:core && npm run build --workspace=@ow-pro-cards/web",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tsconfig.scripts.json",
+    "test": "npm run test --workspaces --if-present",
+    "test:core": "npm run test --workspace=@ow-pro-cards/core",
+    "test:worker": "npm run test --workspace=@ow-pro-cards/web",
+    "test:mc": "tsx scripts/monte-carlo.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

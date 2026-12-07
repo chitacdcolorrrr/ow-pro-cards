@@ -1,0 +1,65 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "ow-pro-cards",
+  "main": "./src/worker/index.ts",
+  "compatibility_date": "2026-06-01",
+
+  // Route B1 security invariant (K3): explicitly lock both shadow endpoints off in GitOps config
+  // so wrangler deploy never re-enables *.workers.dev or version preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Route B1 production custom domain (Cloudflare Free Zone auto-manages DNS + Universal SSL).
+  "routes": [
+    {
+      "pattern": "ow-cards.tnyh0330.com",
+      "custom_domain": true
+    }
+  ],
+
+  "assets": {
+    "binding": "ASSETS",
+    // With compatibility_date >= 2025-04-01 and run_worker_first: false (has_static_routing: false),
+    // Cloudflare's Router/Asset Worker serves existing static files and Sec-Fetch-Mode: navigate
+    // SPA routes directly at edge (0 Worker quota, public/_headers applied), while routing missing
+    // non-navigation assets (e.g. /assets/old.js) and /api/* requests to the User Worker so missing
+    // chunks return true 404 (no-store) instead of 200 index.html immutable.
+    // Do NOT set run_worker_first to an array (e.g. ["/api/*"]): in Cloudflare workers-shared,
+    // any array enables has_static_routing=true and disables Sec-Fetch-Mode: navigate gating.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": false
+  },
+
+  "d1_databases": [
+    {
+      "binding": "TELEMETRY_DB",
+      "database_name": "ow-telemetry-prod",
+      "database_id": "0297a32e-23df-42bf-8fa1-fe1a9ce1b475",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Per-colo eventually consistent first-line anti-abuse buckets (free on Workers Free).
+  "ratelimits": [
+    {
+      "name": "EVENT_RL_SESSION",
+      "namespace_id": "1001",
+      "simple": { "limit": 15, "period": 60 }
+    },
+    {
+      "name": "FEEDBACK_RL_SESSION",
+      "namespace_id": "1002",
+      "simple": { "limit": 3, "period": 60 }
+    },
+    {
+      "name": "GLOBAL_EVENTS_RL",
+      "namespace_id": "1003",
+      "simple": { "limit": 600, "period": 60 }
+    }
+  ],
+
+  // Privacy guardrail: disable persisted platform request logs.
+  "observability": {
+    "enabled": false
+  }
+}
