@@ -1,42 +1,34 @@
 import {
   DEFAULT_PACK_DEFINITIONS,
+  RARITY_ORDER,
   ULT_CHARGE_MAX,
   accrueSupplyStacks,
+  acknowledgeChapterMilestone,
   applyLabOverride,
-  applyScoutingBlitzReward,
-  bucketLevel,
-  bucketSavePacks,
   buildCatalogIndex,
   cancelTear,
-  claimUltDraftChoice,
   commitTearAndOpen,
   completeSummary,
   consumeBrowserEntryParams,
   createInitialFsmContext,
-  createInitialState,
   decodeColumnarCatalog,
   enterRevealing,
-  evaluateTrophies,
-  executeCraftRecipe,
+  enterSummaryFromClimax,
+  evaluateTearRelease,
   exitOnRouteLeave,
-  generateScoutingBlitz,
-  generateUltDraftChoices,
   getDebriefUnlockPack,
   getUnlockedFeatures,
   isDebriefUnlocked,
   overrideExperimentArm,
-  pickSupplySlot,
-  redeemThemePackVoucher,
-  refreshSupplyShelf,
-  resolveEffectiveOdds,
+  resetBreatherStreak,
   resolveExperimentFeatures,
   revealCardAt,
   revealNextFocusCard,
-  sanitizeSave,
-  scoreScoutingBlitz,
+  shouldShowPositiveMicroBreather,
   skipAll,
   startTearing,
   updateTearProgress,
+  type BookmarkedGoal,
   type CatalogIndex,
   type ColumnarCatalogV1,
   type CommittedState,
@@ -46,9 +38,13 @@ import {
   type EntryContext,
   type ExperimentArms,
   type ExperimentLayerId,
+  type FoliosPayloadV1,
+  type MicroFolio,
   type PackFsmContext,
+  type PersonalImprintTag,
   type PlayerCard,
   type ResolvedExperimentFeatures,
+  type ScoutingBlitzAnswerInput,
   type ScoutingBlitzReward,
   type ScoutingBlitzSession,
   type SessionEndTrigger,
@@ -56,7 +52,13 @@ import {
   type TearMethod,
   type UltDraftSession,
 } from "@ow-pro-cards/core";
-import { EffectController, SafeAudioEngine } from "./audio.js";
+import {
+  bucketLevel,
+  bucketSavePacks,
+  createInitialState,
+} from "@ow-pro-cards/core/initial-state";
+import { EffectController, LazyAudioFacade } from "./audio-facade.js";
+import type { SafeAudioEngine } from "./audio-core.js";
 import { RARITY_META } from "./format.js";
 import { StorageAdapter, type StorageStatus } from "./storage.js";
 import { TelemetryClient, detectTelemetryContext } from "./telemetry.js";
@@ -84,6 +86,39 @@ export interface ToastItem {
   tone: "info" | "success" | "warn";
 }
 
+export interface ActiveSlowRollState {
+  cardIndex: number;
+  mode: "savor_3stage" | "fast_2stage";
+  stage: 1 | 2 | 3;
+  isOverload: boolean;
+  overloadCracked: boolean;
+}
+
+export interface CdrPulseNotice {
+  id: number;
+  label: string;
+  appliedMs: number;
+  gainedStacks: number;
+}
+
+export interface SessionDiversityStats {
+  eras: Set<string>;
+  regions: Set<string>;
+  heroes: Set<string>;
+  uniqueCards: Set<string>;
+}
+
+interface PendingBatchTelemetryMeta {
+  batchId: string;
+  effectiveMode: "savor" | "fast";
+  tearMethod: TearMethod;
+  tearMs: number;
+  anticipationMs: number;
+  interPullMs: number | null;
+  decisionInterPullMs: number | null;
+  emitted: boolean;
+}
+
 function normalizeRoute(pathname: string): AppRoute {
   const clean = pathname.replace(/\/+$/, "") || "/";
   switch (clean) {
@@ -105,7 +140,12 @@ export class AppStore {
   loading = $state(true);
   loadError = $state<string | null>(null);
 
-  // State & FSM
+  // Lazy-loaded Micro-Folios dataset (/data/folios-v1.json, keeps catalog-v1.json frozen)
+  folios = $state<MicroFolio[]>([]);
+  foliosLoaded = $state(false);
+  foliosLoading = $state(false);
+
+  // State & 6-state FSM
   committed = $state<CommittedState>(createInitialState());
   fsm = $state<PackFsmContext>(createInitialFsmContext(createInitialState()));
 
@@ -138,15 +178,28 @@ export class AppStore {
   blitzSession = $state<ScoutingBlitzSession | null>(null);
   blitzStartedAt = 0;
   blitzLastReward = $state<ScoutingBlitzReward | null>(null);
+  sessionBlitzRounds = $state(0);
 
-  // Visual presentation flags (anticipation / silence dip / overload reversal)
+  // Visual choreography & anticipation state (M01-M16)
   inPreRevealSilence = $state(false);
-  overloadStage = $state<"idle" | "purple" | "cracked">("idle");
-  calmReminderDismissed = $state(false);
+  activeSilenceMs = $state(0);
+  activeAnticipationMs = $state(0);
+  tearReboundTick = $state(0);
+  sealFlashTick = $state(0);
+  activeSlowRoll = $state<ActiveSlowRollState | null>(null);
+  overloadCardIndex = $state<number | null>(null);
+  completedFolioOnClimax = $state<MicroFolio | null>(null);
+  lastSupplyPickPackId = $state<string | null>(null);
+  lastCdrNotice = $state<CdrPulseNotice | null>(null);
+  lastRosterCascadeTick = $state(0);
+  lastRosterReactionCount = $state(0);
+  goldenShowcaseActive = $state(false);
+  sessionPeakCard = $state<PlayerCard | null>(null);
+  sessionDiversityCounts = $state({ eras: 0, regions: 0, heroes: 0, uniqueCards: 0 });
   debriefUnlockBannerVisible = $state(false);
   debriefManuallyUnlocked = $state(false);
 
-  // Binder deep-filter shortcut (from Honors synergy card click)
+  // Binder deep-filter shortcut
   binderSynergyFilter = $state<string | null>(null);
 
   // Infrastructure & feedback
@@ -155,23 +208,40 @@ export class AppStore {
   toasts = $state<ToastItem[]>([]);
   telemetryRev = $state(0);
 
-  // Single-item micro-survey prompt state
+  // Single-item micro-survey prompt state (strictly SUMMARY-only for ur_excitement, F1/V-F2!)
   pendingSurveyPrompt = $state<SurveyPayload["prompt_id"] | null>(null);
   surveySubmittedIds = $state<Record<string, boolean>>({});
 
-  readonly audio = new SafeAudioEngine();
-  readonly effects = new EffectController();
+  readonly audio = new LazyAudioFacade();
+  /** Strictly scoped to pack opening sequences; ALWAYS call reset(), never bare dispose() except destroy() (A-F4). */
+  readonly packEffects = new EffectController();
   readonly storage: StorageAdapter;
   telemetry: TelemetryClient;
 
-  // Timing trackers for accurate behavioral psychology telemetry
+  // Lazy-loaded audio & secondary domain shard references (excluded from entry JS chunk!)
+  private revealAudioPromise: Promise<typeof import("./audio-reveal.js")> | null = null;
+  private revealAudioMod: typeof import("./audio-reveal.js") | null = null;
+  private metaAudioPromise: Promise<typeof import("./audio-meta.js")> | null = null;
+  private metaAudioMod: typeof import("./audio-meta.js") | null = null;
+  private metaCorePromise: Promise<typeof import("./meta-core.js")> | null = null;
+  private metaCoreMod: typeof import("./meta-core.js") | null = null;
+
+  // Timing trackers for pure behavioral telemetry (F5)
   private lastPullCompletedAt: number | null = null;
+  private readyForDecisionAt: number | null = null;
   private tearStartedAt = 0;
   private revealStartedAt = 0;
+  private pendingTelemetryMeta: PendingBatchTelemetryMeta | null = null;
   private lastBatchMaxRarity: string | null = null;
   private lastBatchResetPity = false;
   private returningLocal = false;
   private initialized = false;
+  private diversitySets: SessionDiversityStats = {
+    eras: new Set(),
+    regions: new Set(),
+    heroes: new Set(),
+    uniqueCards: new Set(),
+  };
   private boundPopstate: (() => void) | null = null;
   private boundPagehide: (() => void) | null = null;
   private boundVisibility: (() => void) | null = null;
@@ -183,7 +253,9 @@ export class AppStore {
     this.telemetry = new TelemetryClient({
       getContext: () =>
         detectTelemetryContext({
-          audioOn: !this.committed.preferences.audioMuted,
+          audioOn:
+            !this.committed.preferences.audioMuted &&
+            this.committed.preferences.audioVolume > 0,
           fastMode: this.committed.preferences.fastMode,
           returningLocal: this.returningLocal,
         }),
@@ -193,11 +265,85 @@ export class AppStore {
     });
   }
 
+  get isFatigueSofteningActive(): boolean {
+    return this.audio.isFatigueSofteningActive;
+  }
+
+  get showPositiveBreather(): boolean {
+    return shouldShowPositiveMicroBreather(this.fsm);
+  }
+
+  async loadRevealAudio(): Promise<typeof import("./audio-reveal.js") | null> {
+    if (this.revealAudioMod) return this.revealAudioMod;
+    try {
+      this.revealAudioPromise ??= import("./audio-reveal.js");
+      this.revealAudioMod = await this.revealAudioPromise;
+      return this.revealAudioMod;
+    } catch {
+      return null;
+    }
+  }
+
+  async loadMetaAudio(): Promise<typeof import("./audio-meta.js") | null> {
+    if (this.metaAudioMod) return this.metaAudioMod;
+    try {
+      this.metaAudioPromise ??= import("./audio-meta.js");
+      this.metaAudioMod = await this.metaAudioPromise;
+      return this.metaAudioMod;
+    } catch {
+      return null;
+    }
+  }
+
+  private withRevealAudio(
+    fn: (m: typeof import("./audio-reveal.js"), eng: SafeAudioEngine) => void,
+  ): void {
+    void Promise.all([this.loadRevealAudio(), this.audio.ensureEngine()]).then(
+      ([m, eng]) => {
+        if (m && eng) fn(m, eng);
+      },
+    );
+  }
+
+  private withMetaAudio(
+    fn: (m: typeof import("./audio-meta.js"), eng: SafeAudioEngine) => void,
+  ): void {
+    void Promise.all([this.loadMetaAudio(), this.audio.ensureEngine()]).then(
+      ([m, eng]) => {
+        if (m && eng) fn(m, eng);
+      },
+    );
+  }
+
+  async loadMetaCore(): Promise<typeof import("./meta-core.js")> {
+    if (this.metaCoreMod) return this.metaCoreMod;
+    this.metaCorePromise ??= import("./meta-core.js");
+    this.metaCoreMod = await this.metaCorePromise;
+    return this.metaCoreMod;
+  }
+
+  async ensureFoliosLoaded(): Promise<void> {
+    if (this.foliosLoaded || this.foliosLoading) return;
+    this.foliosLoading = true;
+    try {
+      const res = await fetch("/data/folios-v1.json", { credentials: "omit" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = (await res.json()) as FoliosPayloadV1;
+      if (Array.isArray(payload.folios)) {
+        this.folios = payload.folios;
+      }
+      this.foliosLoaded = true;
+    } catch {
+      // Non-fatal: fallback gracefully without blocking core flow
+    } finally {
+      this.foliosLoading = false;
+    }
+  }
+
   async init(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
 
-    // 1. Parse ?from=work|lab and ?preview=reviewer and immediately replaceState strip
     if (typeof window !== "undefined") {
       this.entry = consumeBrowserEntryParams(window.location, window.history);
       const initialRoute = this.entry.isReviewerPreview
@@ -209,7 +355,7 @@ export class AppStore {
       }
     }
 
-    // 2. Load columnar catalog JSON (same-origin immutable asset, ~19.5 KB br)
+    // Load columnar catalog JSON (frozen <= 20 KB br)
     try {
       const res = await fetch("/data/catalog-v1.json", { credentials: "omit" });
       if (!res.ok) {
@@ -228,18 +374,19 @@ export class AppStore {
       return;
     }
 
-    // 3. Hydrate and Valibot-sanitize local game save (ONLY game progress, zero telemetry IDs!)
+    // Hydrate & Valibot-sanitize local game save (lazy-loads Valibot save sanitizer ONLY for returning users!)
     const rawSave = this.storage.readRaw();
     let hydrated = createInitialState();
     if (rawSave && this.catalog) {
-      const sanitized = sanitizeSave(rawSave, this.catalog);
+      const mc = await this.loadMetaCore();
+      const sanitized = mc.sanitizeSave(rawSave, this.catalog);
       if (sanitized.ok) {
         hydrated = sanitized.state;
         this.returningLocal = hydrated.totalPacksOpened > 0;
       }
     }
 
-    // Accrue offline Supply Station stacks on entry
+    // Accrue dual-layer Supply Station (15m active tickets + 45m/90m Rested Harvest)
     hydrated = {
       ...hydrated,
       supply: accrueSupplyStacks(hydrated.supply, hydrated.level),
@@ -252,16 +399,19 @@ export class AppStore {
 
     this.committed = hydrated;
     this.fsm = createInitialFsmContext(hydrated);
-    this.audio.setMuted(hydrated.preferences.audioMuted);
+    this.syncAudioPreferences();
+    this.syncReducedMotionDom();
 
-    // 4. Initialize pure in-memory TelemetryClient (respects GPC & reviewer dry-run)
+    // Pure in-memory TelemetryClient (zero audioVolume transmission!)
     this.telemetry = new TelemetryClient({
       initialDryRun: this.entry.telemetryDryRun,
       initialLabOverride: hydrated.labOverride || this.entry.labOverride,
       initialEnabled: hydrated.preferences.telemetryEnabled,
       getContext: () =>
         detectTelemetryContext({
-          audioOn: !this.committed.preferences.audioMuted,
+          audioOn:
+            !this.committed.preferences.audioMuted &&
+            this.committed.preferences.audioVolume > 0,
           fastMode: this.committed.preferences.fastMode,
           returningLocal: this.returningLocal,
         }),
@@ -278,7 +428,13 @@ export class AppStore {
       level_bucket: bucketLevel(hydrated.level),
     });
 
-    // 5. Bind lifecycle listeners (popstate + pagehide/visibilitychange flush)
+    this.readyForDecisionAt = Date.now();
+
+    if (this.route === "/binder" || this.route === "/binder/roster" || this.route === "/supply") {
+      void this.ensureFoliosLoaded();
+      void this.loadMetaAudio();
+    }
+
     if (typeof window !== "undefined") {
       this.boundPopstate = () => {
         const nextRoute = normalizeRoute(window.location.pathname);
@@ -288,10 +444,15 @@ export class AppStore {
         }
         this.leavePackStageIfNeeded();
         this.route = nextRoute;
+        if (nextRoute === "/binder" || nextRoute === "/binder/roster" || nextRoute === "/supply") {
+          void this.ensureFoliosLoaded();
+          void this.loadMetaAudio();
+        }
       };
       window.addEventListener("popstate", this.boundPopstate);
 
       const handleUnload = (reason: "hidden" | "unload") => {
+        this.flushPendingPackTelemetry(false);
         this.storage.flush();
         this.emitCheckpoint(reason);
         void this.telemetry.flush("unload");
@@ -310,7 +471,8 @@ export class AppStore {
   }
 
   destroy(): void {
-    this.effects.dispose();
+    this.packEffects.dispose();
+    this.audio.disposeEngine();
     this.telemetry.stop();
     this.storage.flush();
     if (typeof window !== "undefined") {
@@ -321,8 +483,25 @@ export class AppStore {
     }
   }
 
+  private syncAudioPreferences(): void {
+    const p = this.committed.preferences;
+    this.audio.setMuted(p.audioMuted);
+    this.audio.setVolume(p.audioVolume);
+    this.audio.setSmartSuspenseProtect(p.smartSuspenseProtect);
+    this.audio.setReducedMotion(this.isReducedMotion());
+  }
+
+  private syncReducedMotionDom(): void {
+    if (typeof document === "undefined") return;
+    if (this.committed.preferences.reducedMotionOverride === true) {
+      document.documentElement.dataset.reducedMotion = "true";
+    } else {
+      delete document.documentElement.dataset.reducedMotion;
+    }
+  }
+
   // =========================================================================
-  // Navigation (ONLY main routes pushState; modals/filters never pollute stack)
+  // Navigation
   // =========================================================================
 
   navigate(target: AppRoute): void {
@@ -341,14 +520,28 @@ export class AppStore {
     }
     if (target === "/supply") {
       this.accrueSupplyNow();
+      void this.ensureFoliosLoaded();
+      void this.loadMetaAudio();
+    } else if (target === "/binder" || target === "/binder/roster") {
+      void this.ensureFoliosLoaded();
+      void this.loadMetaAudio();
+      this.fsm = resetBreatherStreak(this.fsm);
     }
   }
 
   private leavePackStageIfNeeded(): void {
-    this.effects.dispose();
+    // A-F4: Always reset() packEffects instead of bare dispose()!
+    this.packEffects.reset();
     this.inPreRevealSilence = false;
-    this.overloadStage = "idle";
-    if (this.fsm.state === "REVEALING" || this.fsm.state === "SUMMARY") {
+    this.activeSlowRoll = null;
+    this.overloadCardIndex = null;
+    this.completedFolioOnClimax = null;
+    if (
+      this.fsm.state === "REVEALING" ||
+      this.fsm.state === "CLIMAX_HOLD" ||
+      this.fsm.state === "SUMMARY"
+    ) {
+      this.flushPendingPackTelemetry(this.fsm.state === "REVEALING");
       const { nextCtx, nextCommitted } = exitOnRouteLeave(this.fsm, this.committed);
       this.fsm = nextCtx;
       this.committed = nextCommitted;
@@ -372,6 +565,8 @@ export class AppStore {
         modal: "privacy_inspector",
         session_packs_so_far: this.fsm.sessionPacksOpened,
       });
+    } else if (modal?.kind === "card") {
+      this.markLoreRead(modal.card.id);
     }
   }
 
@@ -400,7 +595,8 @@ export class AppStore {
   }
 
   // =========================================================================
-  // Pack Stage: Selection, Physical Tear, Anticipation, Reveal & Summary
+  // Pack Stage: Selection, Physical Tear (M01-M05), Anticipation (M07),
+  // Reveal (M06/M08-M11), Climax Hold (M12-M13) & Summary
   // =========================================================================
 
   getTotalPackCount(): number {
@@ -417,13 +613,20 @@ export class AppStore {
   selectPack(packId: string): void {
     if (this.fsm.state !== "IDLE") return;
     if (!DEFAULT_PACK_DEFINITIONS.some((p) => p.id === packId)) return;
+    this.goldenShowcaseActive = false;
     this.committed = { ...this.committed, selectedPackId: packId };
-    this.audio.playUiTick(this.effects);
+    this.audio.playUiTick();
     this.storage.saveDebounced(this.committed);
   }
 
   beginTearDrag(batchPacks = 1): void {
-    if (this.fsm.state !== "IDLE" && this.fsm.state !== "SUMMARY") return;
+    if (
+      this.fsm.state !== "IDLE" &&
+      this.fsm.state !== "SUMMARY" &&
+      this.fsm.state !== "CLIMAX_HOLD"
+    ) {
+      return;
+    }
     const packId = this.committed.selectedPackId;
     const stock = this.committed.inventory[packId] ?? 0;
     const safeBatch = Math.min(Math.max(1, batchPacks), Math.min(10, stock));
@@ -431,27 +634,61 @@ export class AppStore {
       this.pushToast("no-packs", "当前卡包库存不足", "warn");
       return;
     }
-    this.effects.reset();
+    this.audio.unlock();
+    void this.loadRevealAudio();
+    this.goldenShowcaseActive = false;
+    this.packEffects.reset();
     this.tearStartedAt = Date.now();
     this.fsm = startTearing(this.fsm, packId, safeBatch);
+    this.audio.playFoilTouch(this.packEffects);
   }
 
-  updateTear(progress: number): void {
+  updateTear(progress: number, velocityPxPerMs = 0.25): void {
     if (this.fsm.state !== "TEARING") return;
     this.fsm = updateTearProgress(this.fsm, progress);
-    this.audio.playTearFriction(progress, this.effects);
+    this.audio.playTearFriction(progress, velocityPxPerMs, this.packEffects);
+  }
+
+  /** Unified gesture release handler using Direction 1/2 locked thresholds (<6% tap, 6-14.9% silent, 15-29.9% rebound, >=30% or flick commit). */
+  releaseTear(progress: number, velocityPxPerMs = 0): void {
+    if (this.fsm.state !== "TEARING") return;
+    const outcome = evaluateTearRelease(progress, velocityPxPerMs);
+    if (outcome === "tap") {
+      this.commitTear("tap", 1);
+    } else if (outcome === "commit") {
+      this.commitTear("drag", 1);
+    } else if (outcome === "rebound") {
+      this.audio.playTearRebound(progress, this.packEffects);
+      this.tearReboundTick += 1;
+      this.abortTear();
+    } else {
+      this.audio.stopTearTension();
+      this.abortTear();
+    }
   }
 
   abortTear(): void {
+    this.audio.stopTearTension();
     if (this.fsm.state !== "TEARING") return;
     this.fsm = cancelTear(this.fsm);
   }
 
-  /** Commit tear (drag >= 45%, tap < 6%, Space/Enter key, or quick multi-open). */
+  /** Commit tear (drag >=30%/flick, tap <6%, Space/Enter key, or quick multi-open). */
   commitTear(method: TearMethod, batchOverride?: number): void {
     if (!this.catalog) return;
 
-    if (this.fsm.state === "IDLE" || this.fsm.state === "SUMMARY") {
+    this.audio.unlock();
+    void this.loadRevealAudio();
+    this.goldenShowcaseActive = false;
+
+    if (
+      this.fsm.state === "IDLE" ||
+      this.fsm.state === "SUMMARY" ||
+      this.fsm.state === "CLIMAX_HOLD"
+    ) {
+      if (this.fsm.state === "CLIMAX_HOLD") {
+        this.flushPendingPackTelemetry(false);
+      }
       const packId = this.committed.selectedPackId;
       const stock = this.committed.inventory[packId] ?? 0;
       const requested = batchOverride ?? 1;
@@ -460,19 +697,16 @@ export class AppStore {
         this.pushToast("no-packs", "当前卡包库存已空", "warn");
         return;
       }
-      this.effects.reset();
+      this.packEffects.reset();
       this.tearStartedAt = Date.now();
       this.fsm = startTearing(this.fsm, packId, safeBatch);
     }
 
     if (this.fsm.state !== "TEARING") return;
 
-    const tearMs = Math.max(0, Date.now() - this.tearStartedAt);
+    const now = Date.now();
+    const tearMs = Math.max(0, now - this.tearStartedAt);
     const prevSsrPity = this.committed.pity.ssrPity;
-    const resolvedOdds = resolveEffectiveOdds(
-      this.fsm.activePackId ?? this.committed.selectedPackId,
-      this.catalog,
-    );
 
     // 1. Atomic RNG commit & IMMEDIATE synchronous localStorage save (crash-safe!)
     const { nextCtx, nextCommitted, batch } = commitTearAndOpen(
@@ -483,12 +717,39 @@ export class AppStore {
     this.fsm = nextCtx;
     this.committed = nextCommitted;
     this.storage.saveImmediate(nextCommitted);
-    this.audio.playTearSnap(this.effects);
+    this.sealFlashTick += 1;
 
-    // 2. Record local-only behavioral observations for 22-pack Psych Debriefing Card
-    const now = Date.now();
+    // 2. Physical tear snap / quick tear audio (M04 / M05)
+    if (method === "drag") {
+      this.audio.playTearSnap(this.packEffects);
+    } else {
+      this.audio.playQuickTear(this.packEffects);
+    }
+
+    // 3. Fatigue tracking & session diversity / Golden Closure peak tracking
+    this.audio.recordPackOpenForFatigue(batch.batchPacks, now);
+    this.updateSessionPeakAndDiversity(batch.cards);
+
+    // 4. Record exact per-card usedProbabilities for Binomial Z-score (F5)
+    this.telemetry.recordDrawSamples(
+      batch.cards.map((c) => {
+        const u = c.usedProbabilities;
+        return {
+          pSrPlus: u.SR + u.SSR + u.UR,
+          pSsrPlus: u.SSR + u.UR,
+          pUr: u.UR,
+          observedRarity: c.card.rarity,
+        };
+      }),
+    );
+
+    // 5. Pure decision interval & inter-pull tracking (emitted on SUMMARY, F5)
     const interPullMs =
       this.lastPullCompletedAt !== null ? Math.max(0, now - this.lastPullCompletedAt) : null;
+    const decisionInterPullMs =
+      this.readyForDecisionAt !== null
+        ? Math.max(0, this.tearStartedAt - this.readyForDecisionAt)
+        : null;
     this.lastPullCompletedAt = now;
     this.lastBatchMaxRarity = batch.maxRarity;
     this.lastBatchResetPity = nextCommitted.pity.ssrPity < prevSsrPity;
@@ -497,35 +758,38 @@ export class AppStore {
       ? "fast"
       : "savor";
 
-    const pSrPlus =
-      resolvedOdds.effectiveRates.SR +
-      resolvedOdds.effectiveRates.SSR +
-      resolvedOdds.effectiveRates.UR;
-    const pSsrPlus =
-      resolvedOdds.effectiveRates.SSR + resolvedOdds.effectiveRates.UR;
-    const pUr = resolvedOdds.effectiveRates.UR;
-
-    this.telemetry.recordDrawSamples(
-      batch.cards.map((c) => ({
-        pSrPlus,
-        pSsrPlus,
-        pUr,
-        observedRarity: c.card.rarity,
-      })),
-    );
-
-    // 3. Calculate anticipation + silence cadence (honors fastMode + smartSuspenseProtect + reducedMotion)
+    // 6. Scan ALL highlightIndices for highest-rarity honest 18% overload card (F6 / A-F3)
     const reducedMotion = this.isReducedMotion();
+    this.overloadCardIndex = null;
+    if (!reducedMotion) {
+      let bestOverloadIdx: number | null = null;
+      let bestRarityOrd = -1;
+      for (const idx of batch.highlightIndices) {
+        const rec = batch.cards[idx];
+        if (rec && rec.overloadReversal) {
+          const ord = RARITY_ORDER[rec.card.rarity];
+          if (ord > bestRarityOrd) {
+            bestRarityOrd = ord;
+            bestOverloadIdx = idx;
+          }
+        }
+      }
+      this.overloadCardIndex = bestOverloadIdx;
+    }
+
+    // 7. Compute anticipation & silence cadence (M06 all-dup matte collapse vs M07 riser)
     const meta = RARITY_META[batch.maxRarity];
     const hasHighNew = batch.cards.some(
-      (c) =>
-        c.card.rarity === "UR" ||
-        (c.card.rarity === "SSR" && c.isNew),
+      (c) => c.card.rarity === "UR" || (c.card.rarity === "SSR" && c.isNew),
     );
     let anticipationMs = meta.anticipationMs;
     let silenceMs = meta.silenceMs;
 
-    if (reducedMotion) {
+    if (batch.isAllDuplicateLowRarity) {
+      // M06 / V-F3: 120ms flat collapse straight to matte archival ledger (zero riser/pulse)
+      anticipationMs = 120;
+      silenceMs = 0;
+    } else if (reducedMotion) {
       anticipationMs = 120;
       silenceMs = 0;
     } else if (effectiveMode === "fast") {
@@ -538,112 +802,114 @@ export class AppStore {
       }
     }
 
-    // Check honest positive 18% Overload Reversal on first highlight SSR/UR
-    const firstHighlight = batch.cards[batch.highlightIndices[0] ?? 0];
-    const hasOverload = Boolean(firstHighlight?.overloadReversal) && !reducedMotion;
-    this.overloadStage = hasOverload ? "purple" : "idle";
+    this.activeAnticipationMs = anticipationMs;
+    this.activeSilenceMs = silenceMs;
+    this.activeSlowRoll = null;
+    this.completedFolioOnClimax = null;
 
-    this.audio.playAnticipationRiser(
-      batch.maxRarity,
-      anticipationMs,
-      silenceMs,
-      this.effects,
-    );
-
-    // Emit pack_open_complete telemetry
-    this.telemetry.recordPackObservation({
-      packOrdinal: this.fsm.sessionPacksOpened,
+    this.pendingTelemetryMeta = {
+      batchId: batch.batchId,
+      effectiveMode,
       tearMethod: effectiveMode === "fast" ? "fast" : method,
-      fastMode: effectiveMode === "fast",
-      skipped: false,
-      batchPacks: batch.batchPacks,
+      tearMs,
+      anticipationMs,
       interPullMs,
-      ssrPityBefore: batch.ssrPityBefore,
-    });
+      decisionInterPullMs,
+      emitted: false,
+    };
 
-    this.telemetry.emit({
-      t_rel_ms: this.telemetry.getRelativeMs(),
-      type: "pack_open_complete",
-      pack_id: batch.packId,
-      pool_tier: batch.poolTier,
-      batch_packs: batch.batchPacks,
-      cards_drawn: batch.cardsDrawn,
-      mode: effectiveMode,
-      tear_method: effectiveMode === "fast" ? "fast" : method,
-      tear_ms: tearMs,
-      anticipation_ms: anticipationMs,
-      inter_pull_ms: interPullMs,
-      max_rarity: batch.maxRarity,
-      new_n: batch.newCount,
-      dup_n: batch.dupCount,
-      ssr_pity_before: batch.ssrPityBefore,
-      ur_pity_before: batch.urPityBefore,
-      skipped: false,
-      packs_remaining_after: this.getTotalPackCount(),
-    });
-
-    // Check zero-pack reached for Exp 3
-    if (this.getTotalPackCount() === 0) {
-      this.telemetry.emit({
-        t_rel_ms: this.telemetry.getRelativeMs(),
-        type: "zero_pack_reached",
-        session_packs_so_far: this.fsm.sessionPacksOpened,
-        dust_balance: nextCommitted.dust,
-        ult_charge: nextCommitted.ultCharge,
-        market_stacks: nextCommitted.supply.stacks,
-        blitz_available: this.features.scoutingBlitzEnabled,
-      });
+    if (!batch.isAllDuplicateLowRarity) {
+      const tierHint =
+        batch.maxRarity === "UR"
+          ? "ur"
+          : batch.maxRarity === "SSR"
+            ? "ssr"
+            : batch.maxRarity === "SR"
+              ? "sr"
+              : "low";
+      this.audio.playAnticipationRiser(
+        tierHint,
+        anticipationMs,
+        silenceMs,
+        this.packEffects,
+      );
     }
 
-    // Check Pack 22+ debrief auto-unlock window (max(22, firstSsrResetPack + 4))
-    if (
-      !nextCommitted.debriefUnlockedNotified &&
-      isDebriefUnlocked(
-        nextCommitted.totalPacksOpened,
-        nextCommitted.pity.firstSsrResetPack,
-      )
-    ) {
-      this.debriefUnlockBannerVisible = true;
-      this.committed = { ...nextCommitted, debriefUnlockedNotified: true };
-      this.storage.saveImmediate(this.committed);
-    }
-
-    // Optional single-item micro-survey trigger on first UR (for Exp 3 UR excitement)
-    if (
-      batch.maxRarity === "UR" &&
-      !this.surveySubmittedIds["ur_excitement"]
-    ) {
-      this.pendingSurveyPrompt = "ur_excitement";
-    }
-
-    // Schedule pre-reveal silence dip & transition ANTICIPATING -> REVEALING
+    // Schedule pre-reveal silence dip (M07)
     if (silenceMs > 0 && anticipationMs > silenceMs) {
-      this.effects.schedule(() => {
+      this.packEffects.schedule(() => {
         this.inPreRevealSilence = true;
       }, anticipationMs - silenceMs);
     }
 
-    if (hasOverload) {
-      this.effects.schedule(() => {
-        this.overloadStage = "cracked";
-      }, Math.min(350, Math.floor(anticipationMs * 0.5)));
-    }
-
-    this.effects.schedule(() => {
+    // Transition ANTICIPATING -> REVEALING (or straight to SUMMARY for M06 all-dup N/R)
+    // CRITICAL F2 / A-F1: ZERO playRevealChord(batch.maxRarity) here! Audio fires strictly per card flip!
+    this.packEffects.schedule(() => {
       this.inPreRevealSilence = false;
-      this.overloadStage = "idle";
-      if (this.fsm.state !== "ANTICIPATING") return;
+      if (this.fsm.state !== "ANTICIPATING" || !this.fsm.batch) return;
       this.revealStartedAt = Date.now();
       this.fsm = enterRevealing(this.fsm);
-      this.audio.playRevealChord(batch.maxRarity, this.effects);
+
+      const activeBatch = this.fsm.batch;
+      if (activeBatch && activeBatch.isAllDuplicateLowRarity) {
+        // M06: Silent matte archival ledger collapse (never sets skipped=true)
+        this.audio.playDuplicateLedger("batch", this.packEffects);
+        for (const idx of activeBatch.highlightIndices) {
+          if (this.fsm.state === "REVEALING") {
+            this.fsm = revealCardAt(this.fsm, this.committed, idx);
+          }
+        }
+        if (this.fsm.state === "SUMMARY") {
+          this.onEnterSummary(false);
+        }
+        return;
+      }
 
       // Auto-flip N/R cards after short savor rhythm (or instant in fast mode)
       this.scheduleAutoFlipIfApplicable();
     }, anticipationMs);
   }
 
+  private updateSessionPeakAndDiversity(
+    cards: readonly { card: PlayerCard; isNew: boolean }[],
+  ): void {
+    for (const rec of cards) {
+      const c = rec.card;
+      this.diversitySets.eras.add(c.era);
+      this.diversitySets.regions.add(c.region);
+      this.diversitySets.uniqueCards.add(c.id);
+      for (const h of c.signatureHeroes) {
+        this.diversitySets.heroes.add(h);
+      }
+
+      const cur = this.sessionPeakCard;
+      if (
+        !cur ||
+        RARITY_ORDER[c.rarity] > RARITY_ORDER[cur.rarity] ||
+        (RARITY_ORDER[c.rarity] === RARITY_ORDER[cur.rarity] && c.ovr > cur.ovr)
+      ) {
+        this.sessionPeakCard = c;
+      }
+    }
+    this.sessionDiversityCounts = {
+      eras: this.diversitySets.eras.size,
+      regions: this.diversitySets.regions.size,
+      heroes: this.diversitySets.heroes.size,
+      uniqueCards: this.diversitySets.uniqueCards.size,
+    };
+  }
+
+  /** M08: Hover / long-press / focus shimmer audio (delegated to lazy audio-reveal shard). */
+  triggerCardBackShimmer(cardKey: string, rarity: PlayerCard["rarity"]): void {
+    this.withRevealAudio((m, eng) => {
+      if (this.fsm.state === "REVEALING") {
+        m.playHoverShimmer(eng, cardKey, rarity, this.packEffects);
+      }
+    });
+  }
+
   private scheduleAutoFlipIfApplicable(): void {
-    if (this.fsm.state !== "REVEALING" || !this.fsm.batch) return;
+    if (this.fsm.state !== "REVEALING" || !this.fsm.batch || this.activeSlowRoll) return;
     const nextIdx = this.fsm.batch.highlightIndices.find(
       (idx) => !this.fsm.revealedMask[idx],
     );
@@ -658,21 +924,156 @@ export class AppStore {
       (fast && rec.card.rarity === "SR");
 
     if (shouldAuto) {
-      const delay = this.isReducedMotion() ? 60 : fast ? 90 : 300;
-      this.effects.schedule(() => {
-        if (this.fsm.state === "REVEALING" && !this.fsm.revealedMask[nextIdx]) {
+      const delay = this.isReducedMotion() ? 60 : fast ? 90 : 280;
+      this.packEffects.schedule(() => {
+        if (
+          this.fsm.state === "REVEALING" &&
+          !this.fsm.revealedMask[nextIdx] &&
+          !this.activeSlowRoll
+        ) {
           this.flipFocusCard(nextIdx, false);
         }
       }, delay);
     }
   }
 
+  /** Cancel an in-flight slow-roll/overload animation immediately and finalize that card (0ms skip). */
+  completeActiveSlowRollImmediately(): void {
+    const sr = this.activeSlowRoll;
+    if (!sr || this.fsm.state !== "REVEALING" || !this.fsm.batch) return;
+    const rec = this.fsm.batch.cards[sr.cardIndex];
+    this.packEffects.reset();
+    this.activeSlowRoll = null;
+    if (rec) {
+      this.audio.playSignatureChord(rec.card.rarity, rec.isNew, undefined, this.packEffects, true);
+      this.finalizeRevealedCard(sr.cardIndex, true);
+    }
+  }
+
   flipFocusCard(cardIndex: number, manual = true): void {
     if (this.fsm.state !== "REVEALING" || !this.fsm.batch) return;
+
+    // If a slow-roll is currently playing on this card, tapping again finishes it immediately (0ms skip)
+    if (this.activeSlowRoll) {
+      this.completeActiveSlowRollImmediately();
+      return;
+    }
+
     const rec = this.fsm.batch.cards[cardIndex];
     if (!rec || this.fsm.revealedMask[cardIndex]) return;
 
-    this.audio.playRevealChord(rec.card.rarity, this.effects);
+    const reducedMotion = this.isReducedMotion();
+    const fast = this.committed.preferences.fastMode;
+    const isHighRarity = rec.card.rarity === "SSR" || rec.card.rarity === "UR";
+    const isOverload =
+      isHighRarity &&
+      this.overloadCardIndex === cardIndex &&
+      rec.overloadReversal &&
+      !reducedMotion;
+
+    const shouldSlowRoll =
+      isHighRarity &&
+      this.committed.preferences.slowRollEnabled &&
+      !reducedMotion &&
+      (!fast || (this.committed.preferences.smartSuspenseProtect && rec.isNew));
+
+    if (isOverload) {
+      // M11: Honest 18% Overload Reversal (never triggers on hard-pity P=1 cards!)
+      const mode: "savor_3stage" | "fast_2stage" = fast ? "fast_2stage" : "savor_3stage";
+      this.activeSlowRoll = {
+        cardIndex,
+        mode,
+        stage: 1,
+        isOverload: true,
+        overloadCracked: false,
+      };
+      this.withRevealAudio((m, eng) =>
+        m.playOverloadReversal(
+          eng,
+          rec.card.rarity as "SSR" | "UR",
+          rec.isNew,
+          this.packEffects,
+        ),
+      );
+      this.packEffects.schedule(() => {
+        if (this.activeSlowRoll?.cardIndex === cardIndex) {
+          this.activeSlowRoll = {
+            ...this.activeSlowRoll,
+            stage: 2,
+            overloadCracked: true,
+          };
+        }
+      }, 350);
+      this.packEffects.schedule(() => {
+        if (this.activeSlowRoll?.cardIndex === cardIndex) {
+          this.activeSlowRoll = null;
+          this.finalizeRevealedCard(cardIndex, manual);
+        }
+      }, 640);
+      return;
+    }
+
+    if (shouldSlowRoll) {
+      // M10: 800ms 3-stage savor slow-roll OR 480ms 2-stage fast-protected NEW SSR/UR slow-roll
+      const mode: "savor_3stage" | "fast_2stage" = fast ? "fast_2stage" : "savor_3stage";
+      this.activeSlowRoll = {
+        cardIndex,
+        mode,
+        stage: 1,
+        isOverload: false,
+        overloadCracked: false,
+      };
+      this.withRevealAudio((m, eng) =>
+        m.playSlowRoll(
+          eng,
+          rec.card.rarity as "SSR" | "UR",
+          rec.isNew,
+          mode,
+          this.packEffects,
+        ),
+      );
+      if (mode === "fast_2stage") {
+        this.packEffects.schedule(() => {
+          if (this.activeSlowRoll?.cardIndex === cardIndex) {
+            this.activeSlowRoll = { ...this.activeSlowRoll, stage: 3 };
+          }
+        }, 240);
+        this.packEffects.schedule(() => {
+          if (this.activeSlowRoll?.cardIndex === cardIndex) {
+            this.activeSlowRoll = null;
+            this.finalizeRevealedCard(cardIndex, manual);
+          }
+        }, 480);
+      } else {
+        this.packEffects.schedule(() => {
+          if (this.activeSlowRoll?.cardIndex === cardIndex) {
+            this.activeSlowRoll = { ...this.activeSlowRoll, stage: 2 };
+          }
+        }, 280);
+        this.packEffects.schedule(() => {
+          if (this.activeSlowRoll?.cardIndex === cardIndex) {
+            this.activeSlowRoll = { ...this.activeSlowRoll, stage: 3 };
+          }
+        }, 560);
+        this.packEffects.schedule(() => {
+          if (this.activeSlowRoll?.cardIndex === cardIndex) {
+            this.activeSlowRoll = null;
+            this.finalizeRevealedCard(cardIndex, manual);
+          }
+        }, 800);
+      }
+      return;
+    }
+
+    // M09: Standard card flip (duplicate N/R routes cleanly to M06 pitchless ledger)
+    this.audio.playCardFlip(rec.card.rarity, rec.isNew, this.packEffects);
+    this.finalizeRevealedCard(cardIndex, manual);
+  }
+
+  private finalizeRevealedCard(cardIndex: number, manual: boolean): void {
+    if (this.fsm.state !== "REVEALING" || !this.fsm.batch) return;
+    const prevUlt = this.fsm.presented.ultCharge;
+    const rec = this.fsm.batch.cards[cardIndex];
     this.fsm = revealCardAt(this.fsm, this.committed, cardIndex);
 
     if (manual) {
@@ -685,15 +1086,35 @@ export class AppStore {
       });
     }
 
+    // Check if Ult Charge just crossed 100% -> stagger Ult ready chime +320ms
+    if (prevUlt < ULT_CHARGE_MAX && this.fsm.presented.ultCharge >= ULT_CHARGE_MAX) {
+      this.withRevealAudio((m, eng) => m.playUltReady(eng, 0.32));
+    }
+
     if (this.fsm.state === "REVEALING") {
       this.scheduleAutoFlipIfApplicable();
+    } else if (this.fsm.state === "CLIMAX_HOLD") {
+      // Check if this spotlight card completed an unsealed Micro-Folio
+      if (rec && this.folios.length > 0) {
+        const hit = this.folios.find(
+          (f) =>
+            f.cardIds.includes(rec.cardId) &&
+            !this.committed.sealedFolioIds[f.id] &&
+            f.cardIds.every((cid) => (this.committed.collection[cid] ?? 0) > 0),
+        );
+        this.completedFolioOnClimax = hit ?? null;
+      }
     } else if (this.fsm.state === "SUMMARY") {
-      this.announceUnlockedTrophies();
+      this.onEnterSummary(false);
     }
   }
 
   flipNextFocusCard(): void {
     if (this.fsm.state !== "REVEALING" || !this.fsm.batch) return;
+    if (this.activeSlowRoll) {
+      this.completeActiveSlowRollImmediately();
+      return;
+    }
     const nextIdx = this.fsm.batch.highlightIndices.find(
       (idx) => !this.fsm.revealedMask[idx],
     );
@@ -701,16 +1122,44 @@ export class AppStore {
       this.flipFocusCard(nextIdx, true);
     } else {
       this.fsm = revealNextFocusCard(this.fsm, this.committed);
+      if (this.fsm.state === "SUMMARY") {
+        this.onEnterSummary(false);
+      }
     }
   }
 
+  /** Advance explicitly from CLIMAX_HOLD -> SUMMARY (F3 / S3). */
+  advanceFromClimaxToSummary(): void {
+    if (this.fsm.state !== "CLIMAX_HOLD") return;
+    const climaxHoldMs =
+      this.fsm.climaxEnteredAt !== null
+        ? Math.max(0, Date.now() - this.fsm.climaxEnteredAt)
+        : 0;
+    this.fsm = enterSummaryFromClimax(this.fsm, this.committed);
+    this.onEnterSummary(false, climaxHoldMs);
+  }
+
   skipReveal(): void {
-    if (this.fsm.state !== "ANTICIPATING" && this.fsm.state !== "REVEALING") return;
+    if (
+      this.fsm.state !== "ANTICIPATING" &&
+      this.fsm.state !== "REVEALING" &&
+      this.fsm.state !== "CLIMAX_HOLD"
+    ) {
+      return;
+    }
+    if (this.fsm.state === "CLIMAX_HOLD") {
+      this.advanceFromClimaxToSummary();
+      return;
+    }
     const seen = this.fsm.presented.revealedCardIndices.length;
-    this.effects.dispose();
+    this.packEffects.reset();
     this.inPreRevealSilence = false;
-    this.overloadStage = "idle";
+    this.activeSlowRoll = null;
+    this.audio.recordRapidSkipForFatigue();
     this.fsm = skipAll(this.fsm, this.committed);
+    if (this.fsm.batch && this.fsm.batch.cardsDrawn >= 6) {
+      this.audio.playBatchArchiveStack();
+    }
     this.telemetry.emit({
       t_rel_ms: this.telemetry.getRelativeMs(),
       type: "reveal_interaction",
@@ -718,11 +1167,102 @@ export class AppStore {
       cards_seen_before_skip: seen,
       batch_duration_ms: Math.max(0, Date.now() - this.revealStartedAt),
     });
-    this.announceUnlockedTrophies();
+    this.onEnterSummary(true);
+  }
+
+  private onEnterSummary(wasSkipped: boolean, climaxHoldMs?: number): void {
+    this.readyForDecisionAt = Date.now();
+    this.flushPendingPackTelemetry(wasSkipped, climaxHoldMs);
+    this.announceBatchMilestones();
+
+    const batch = this.fsm.batch;
+    // F1 / V-F2: ur_excitement survey triggers ONLY here in SUMMARY (never during ANTICIPATING / CLIMAX_HOLD!)
+    if (
+      batch &&
+      batch.maxRarity === "UR" &&
+      !this.surveySubmittedIds["ur_excitement"]
+    ) {
+      this.pendingSurveyPrompt = "ur_excitement";
+    }
+  }
+
+  private flushPendingPackTelemetry(wasSkipped: boolean, climaxHoldMs?: number): void {
+    const meta = this.pendingTelemetryMeta;
+    const batch = this.fsm.batch;
+    if (!meta || meta.emitted || !batch) return;
+    meta.emitted = true;
+
+    const skippedFlag = wasSkipped || this.fsm.skipped;
+
+    this.telemetry.recordPackObservation({
+      packOrdinal: this.fsm.sessionPacksOpened,
+      tearMethod: meta.tearMethod,
+      fastMode: meta.effectiveMode === "fast",
+      skipped: skippedFlag,
+      batchPacks: batch.batchPacks,
+      interPullMs: meta.interPullMs,
+      decisionInterPullMs: meta.decisionInterPullMs,
+      ssrPityBefore: batch.ssrPityBefore,
+    });
+
+    this.telemetry.emit({
+      t_rel_ms: this.telemetry.getRelativeMs(),
+      type: "pack_open_complete",
+      pack_id: batch.packId,
+      pool_tier: batch.poolTier,
+      batch_packs: batch.batchPacks,
+      cards_drawn: batch.cardsDrawn,
+      mode: meta.effectiveMode,
+      tear_method: meta.tearMethod,
+      tear_ms: meta.tearMs,
+      anticipation_ms: meta.anticipationMs,
+      inter_pull_ms: meta.interPullMs,
+      decision_inter_pull_ms: meta.decisionInterPullMs,
+      ...(climaxHoldMs !== undefined ? { climax_hold_ms: climaxHoldMs } : {}),
+      all_dup_low: batch.isAllDuplicateLowRarity,
+      max_rarity: batch.maxRarity,
+      new_n: batch.newCount,
+      dup_n: batch.dupCount,
+      ssr_pity_before: batch.ssrPityBefore,
+      ur_pity_before: batch.urPityBefore,
+      skipped: skippedFlag,
+      packs_remaining_after: this.getTotalPackCount(),
+    });
+
+    if (this.getTotalPackCount() === 0) {
+      this.telemetry.emit({
+        t_rel_ms: this.telemetry.getRelativeMs(),
+        type: "zero_pack_reached",
+        session_packs_so_far: this.fsm.sessionPacksOpened,
+        dust_balance: this.committed.dust,
+        ult_charge: this.committed.ultCharge,
+        market_stacks: this.committed.supply.stacks,
+        blitz_available: this.features.scoutingBlitzEnabled,
+      });
+    }
+
+    if (
+      !this.committed.debriefUnlockedNotified &&
+      isDebriefUnlocked(
+        this.committed.totalPacksOpened,
+        this.committed.pity.firstSsrResetPack,
+      )
+    ) {
+      this.debriefUnlockBannerVisible = true;
+      this.committed = { ...this.committed, debriefUnlockedNotified: true };
+      this.storage.saveImmediate(this.committed);
+    }
   }
 
   finishSummary(): void {
-    if (this.fsm.state !== "SUMMARY") return;
+    if (this.fsm.state !== "SUMMARY" && this.fsm.state !== "CLIMAX_HOLD") return;
+    if (this.fsm.state === "CLIMAX_HOLD") {
+      const holdMs =
+        this.fsm.climaxEnteredAt !== null
+          ? Math.max(0, Date.now() - this.fsm.climaxEnteredAt)
+          : 0;
+      this.flushPendingPackTelemetry(false, holdMs);
+    }
     this.telemetry.emit({
       t_rel_ms: this.telemetry.getRelativeMs(),
       type: "reveal_interaction",
@@ -733,11 +1273,22 @@ export class AppStore {
     const { nextCtx, nextCommitted } = completeSummary(this.fsm, this.committed);
     this.fsm = nextCtx;
     this.committed = nextCommitted;
+    this.completedFolioOnClimax = null;
+    this.readyForDecisionAt = Date.now();
     this.storage.saveImmediate(nextCommitted);
   }
 
   openAgainFromSummary(): void {
-    if (this.fsm.state !== "SUMMARY" || !this.fsm.batch) return;
+    if ((this.fsm.state !== "SUMMARY" && this.fsm.state !== "CLIMAX_HOLD") || !this.fsm.batch) {
+      return;
+    }
+    if (this.fsm.state === "CLIMAX_HOLD") {
+      const holdMs =
+        this.fsm.climaxEnteredAt !== null
+          ? Math.max(0, Date.now() - this.fsm.climaxEnteredAt)
+          : 0;
+      this.flushPendingPackTelemetry(false, holdMs);
+    }
     const packId = this.fsm.batch.packId;
     const prevBatchPacks = this.fsm.batch.batchPacks;
     const stock = this.committed.inventory[packId] ?? 0;
@@ -757,60 +1308,94 @@ export class AppStore {
     this.commitTear("tap", nextCount);
   }
 
-  private announceUnlockedTrophies(): void {
-    const trophies = this.fsm.batch?.unlockedTrophies ?? [];
-    if (trophies.length > 0) {
-      this.pushToast("trophy", `解锁 ${trophies.length} 项新荣誉奖杯`, "success");
+  private announceBatchMilestones(): void {
+    const batch = this.fsm.batch;
+    if (!batch) return;
+    if (batch.ssrMidpointRelayHit && batch.relayDustGranted > 0) {
+      this.pushToast(
+        "ssr-relay",
+        `25 抽中继补给站达成：+${batch.relayDustGranted} 星探粉尘`,
+        "info",
+      );
     }
-    if (
-      this.fsm.batch &&
-      this.fsm.batch.leveledUpTo > this.fsm.batch.leveledUpFrom
-    ) {
+    if (batch.unlockedTrophies.length > 0) {
+      this.pushToast("trophy", `解锁 ${batch.unlockedTrophies.length} 项新荣誉奖杯`, "success");
+    }
+    if (batch.leveledUpTo > batch.leveledUpFrom) {
       this.pushToast(
         "level-up",
-        `升至 Lv.${this.fsm.batch.leveledUpTo}！已发放确定性升级奖励`,
+        `升至 Lv.${batch.leveledUpTo}！已发放确定性升级奖励`,
         "success",
       );
     }
   }
 
   // =========================================================================
-  // Zero-Deadtime Micro-Loops: Ult 3-Pick-1 Draft & 15s Scouting Blitz
+  // Chapter 2/3 Reflection Cards (60 / 120 sessionPacksOpened, S8)
   // =========================================================================
 
-  startUltDraft(): void {
-    if (!this.catalog || !this.features.ultDraftEnabled) return;
-    if (this.committed.ultCharge < ULT_CHARGE_MAX) return;
-    if (this.fsm.state !== "IDLE") return;
-    this.ultDraft = generateUltDraftChoices(this.committed, this.catalog);
-    this.ultDraftStartedAt = Date.now();
-    this.audio.playRevealChord("SR", this.effects);
+  acknowledgeChapter(milestone: 60 | 120, enterGoldenShowcase = false): void {
+    this.fsm = acknowledgeChapterMilestone(this.fsm, milestone);
+    this.withRevealAudio((m, eng) => m.playChapterPageTurn(eng));
+    if (enterGoldenShowcase) {
+      if (this.fsm.state === "SUMMARY" || this.fsm.state === "CLIMAX_HOLD") {
+        this.finishSummary();
+      }
+      this.goldenShowcaseActive = true;
+    }
   }
 
-  claimUltDraft(choiceIndex: 0 | 1 | 2): void {
+  dismissPositiveBreather(): void {
+    this.fsm = resetBreatherStreak(this.fsm);
+  }
+
+  // =========================================================================
+  // Zero-Deadtime Micro-Loops: Persistent Ult Draft (F4) & 3-Tier Blitz (F7 / D3-A)
+  // =========================================================================
+
+  async startUltDraft(): Promise<void> {
+    if (!this.catalog || !this.features.ultDraftEnabled) return;
+    if (this.committed.ultCharge < ULT_CHARGE_MAX) return;
+    if (this.fsm.isNavLocked) return;
+
+    // Allow launching Q directly from CLIMAX_HOLD or SUMMARY as well as IDLE (V-F9)
+    if (this.fsm.state === "CLIMAX_HOLD" || this.fsm.state === "SUMMARY") {
+      this.finishSummary();
+    }
+    if (this.fsm.state !== "IDLE") return;
+
+    void this.ensureFoliosLoaded();
+    const mc = await this.loadMetaCore();
+    const res = mc.openOrResumeUltDraft(this.committed, this.catalog);
+    this.committed = res.nextCommitted;
+    this.ultDraft = res.session;
+    this.ultDraftStartedAt = Date.now();
+    this.storage.saveImmediate(res.nextCommitted);
+    this.withRevealAudio((m, eng) => m.playUltDraftOpen(eng));
+  }
+
+  /** Defer Ult Draft cleanly without destroying the persisted candidate pool (F4). */
+  deferUltDraft(): void {
+    this.ultDraft = null;
+    this.withRevealAudio((m, eng) => m.playUltDraftDefer(eng));
+  }
+
+  async claimUltDraft(choiceIndex: 0 | 1 | 2): Promise<void> {
     if (!this.catalog || !this.ultDraft) return;
     const durationMs = Math.max(0, Date.now() - this.ultDraftStartedAt);
-    const res = claimUltDraftChoice(
+    const mc = await this.loadMetaCore();
+    const res = mc.claimUltDraftChoice(
       this.committed,
       this.ultDraft,
       choiceIndex,
       this.catalog,
     );
     this.committed = res.nextCommitted;
-    this.fsm = {
-      ...this.fsm,
-      presented: {
-        ...this.fsm.presented,
-        level: res.nextCommitted.level,
-        xp: res.nextCommitted.xp,
-        dust: res.nextCommitted.dust,
-        prisms: res.nextCommitted.prisms,
-        ultCharge: res.nextCommitted.ultCharge,
-      },
-    };
+    this.syncPresentedBalances();
     this.ultDraft = null;
+    this.updateSessionPeakAndDiversity([{ card: res.chosenCard, isNew: res.isNew }]);
     this.storage.saveImmediate(res.nextCommitted);
-    this.audio.playRevealChord(res.chosenCard.rarity, this.effects);
+    this.audio.playSignatureChord(res.chosenCard.rarity, res.isNew);
     this.pushToast(
       "ult-claim",
       `终极选秀收入 ${res.chosenCard.handle} (${res.chosenCard.rarity})${res.isNew ? " NEW!" : ""}`,
@@ -827,68 +1412,127 @@ export class AppStore {
     });
   }
 
-  startScoutingBlitz(): void {
+  async startScoutingBlitz(): Promise<void> {
     if (!this.catalog || !this.features.scoutingBlitzEnabled) return;
+    if (this.fsm.isNavLocked) return;
+    if (this.fsm.state === "SUMMARY" || this.fsm.state === "CLIMAX_HOLD") {
+      this.finishSummary();
+    }
+    this.goldenShowcaseActive = false;
     this.blitzLastReward = null;
-    this.blitzSession = generateScoutingBlitz(this.catalog);
+    const mc = await this.loadMetaCore();
+    this.blitzSession = mc.generateScoutingBlitz(
+      this.catalog,
+      undefined,
+      Date.now(),
+      this.sessionBlitzRounds,
+    );
     this.blitzStartedAt = Date.now();
-    this.audio.playUiTick(this.effects);
+    this.audio.playUiTick();
+    this.withRevealAudio((m, eng) => m.playBlitzClueReveal(eng, 1));
   }
 
-  finishScoutingBlitz(answers: ["A" | "B", "A" | "B", "A" | "B"]): ScoutingBlitzReward | null {
+  playBlitzClueSound(tier: 1 | 2 | 3): void {
+    this.withRevealAudio((m, eng) => m.playBlitzClueReveal(eng, tier));
+  }
+
+  playBlitzAnswerSound(correct: boolean, snipeBonus: boolean): void {
+    this.withRevealAudio((m, eng) => m.playBlitzAnswer(eng, correct, snipeBonus));
+  }
+
+  async finishScoutingBlitz(
+    answers: readonly ScoutingBlitzAnswerInput[],
+  ): Promise<ScoutingBlitzReward | null> {
     if (!this.blitzSession) return null;
     const durationMs = Math.max(0, Date.now() - this.blitzStartedAt);
-    const reward = scoreScoutingBlitz(this.blitzSession, answers);
-    const nextCommitted = applyScoutingBlitzReward(this.committed, reward);
+    const mc = await this.loadMetaCore();
+    const reward = mc.scoreScoutingBlitz(this.blitzSession, answers);
+    const prevStacks = this.committed.supply.stacks;
+    const nextCommitted = mc.applyScoutingBlitzReward(this.committed, reward);
     this.committed = nextCommitted;
-    this.fsm = {
-      ...this.fsm,
-      presented: {
-        ...this.fsm.presented,
-        dust: nextCommitted.dust,
-        ultCharge: nextCommitted.ultCharge,
-      },
-    };
+    this.syncPresentedBalances();
     this.blitzSession = null;
     this.blitzLastReward = reward;
+    this.sessionBlitzRounds += 1;
+    this.fsm = resetBreatherStreak(this.fsm);
     this.storage.saveImmediate(nextCommitted);
-    this.audio.playRevealChord(reward.correctCount === 3 ? "SR" : "R", this.effects);
-    this.pushToast(
-      "blitz-done",
-      `球探速判 ${reward.correctCount}/3：+${reward.corePacksEarned} 基础包 · +${reward.ultChargeEarned}% 充能`,
-      "success",
-    );
+
+    const gainedStacks = Math.max(0, nextCommitted.supply.stacks - prevStacks);
+    if (reward.supplyCdrMs > 0) {
+      this.recordCdrPulse(`-${Math.round(reward.supplyCdrMs / 60_000)}m 补给加速`, reward.supplyCdrMs, gainedStacks);
+    }
+
+    // A-F11: 0/3 NEVER plays an ascending celebration chord!
+    if (reward.correctCount === 0) {
+      this.audio.playDuplicateLedger("single");
+    } else if (reward.correctCount === reward.totalQuestions) {
+      this.audio.playSignatureChord("SR", true);
+    } else {
+      this.audio.playSignatureChord("R", true);
+    }
+
+    const parts: string[] = [`球探速判 ${reward.correctCount}/${reward.totalQuestions}`];
+    if (reward.corePacksEarned > 0) parts.push(`+${reward.corePacksEarned} 基础包`);
+    if (reward.ultChargeEarned > 0) parts.push(`+${reward.ultChargeEarned}% 充能`);
+    if (reward.dustEarned > 0) parts.push(`+${reward.dustEarned} 粉尘`);
+    if (reward.supplyCdrMs > 0) parts.push(`-${Math.round(reward.supplyCdrMs / 60_000)}m 补给`);
+    this.pushToast("blitz-done", parts.join(" · "), "success");
+
     this.telemetry.recordMicroLoopObservation({ loopType: "scouting_blitz" });
     this.telemetry.emit({
       t_rel_ms: this.telemetry.getRelativeMs(),
       type: "micro_loop_action",
       loop_type: "scouting_blitz",
       duration_ms: durationMs,
-      outcome_score: Math.round((reward.correctCount / 3) * 100),
+      outcome_score: Math.round((reward.correctCount / Math.max(1, reward.totalQuestions)) * 100),
       packs_earned: reward.corePacksEarned,
     });
     return reward;
   }
 
   // =========================================================================
-  // Supply Station, Dust Crafting & Theme Vouchers (/supply)
+  // Dual-Layer Supply Station, Pin, Rested Harvest & Forge (/supply)
   // =========================================================================
 
+  private recordCdrPulse(label: string, appliedMs: number, gainedStacks: number): void {
+    this.lastCdrNotice = {
+      id: Date.now(),
+      label,
+      appliedMs,
+      gainedStacks,
+    };
+    this.withMetaAudio((m, eng) => {
+      if (gainedStacks > 0) m.playSupplyReady(eng);
+      else m.playSupplyCdrAdvance(eng);
+    });
+  }
+
   accrueSupplyNow(): void {
+    const prevStacks = this.committed.supply.stacks;
+    const prevRested = this.committed.supply.restedPacks;
     const nextSupply = accrueSupplyStacks(this.committed.supply, this.committed.level);
-    if (nextSupply.stacks !== this.committed.supply.stacks) {
+    if (
+      nextSupply.stacks !== prevStacks ||
+      nextSupply.restedPacks !== prevRested ||
+      nextSupply.restedTicks !== this.committed.supply.restedTicks
+    ) {
       this.committed = { ...this.committed, supply: nextSupply };
       this.storage.saveDebounced(this.committed);
+      if (nextSupply.stacks > prevStacks) {
+        this.withMetaAudio((m, eng) => m.playSupplyReady(eng));
+      }
     }
   }
 
-  pickSupply(slotIndex: number): void {
+  async pickSupply(slotIndex: number): Promise<void> {
     try {
-      const res = pickSupplySlot(this.committed, slotIndex);
+      const mc = await this.loadMetaCore();
+      const res = mc.pickSupplySlot(this.committed, slotIndex);
       this.committed = res.nextCommitted;
       this.syncPresentedBalances();
+      this.lastSupplyPickPackId = res.grantedPackId;
       this.storage.saveImmediate(res.nextCommitted);
-      this.audio.playUiTick(this.effects);
+      this.audio.playUiTick();
       const packName =
         DEFAULT_PACK_DEFINITIONS.find((p) => p.id === res.grantedPackId)?.name ??
         res.grantedPackId;
@@ -907,36 +1551,110 @@ export class AppStore {
     }
   }
 
-  refreshSupply(): void {
+  async toggleSupplyPin(slotIndex: number): Promise<void> {
     try {
-      const next = refreshSupplyShelf(this.committed);
+      const wasPinned = this.committed.supply.pinnedSlotIndex === slotIndex;
+      const mc = await this.loadMetaCore();
+      const next = mc.toggleSupplyPinSlot(this.committed, slotIndex);
       this.committed = next;
       this.storage.saveDebounced(next);
-      this.audio.playUiTick(this.effects);
-      this.pushToast("supply-refresh", "已刷新新一轮 6 选 2 补给货架", "info");
+      this.withMetaAudio((m, eng) =>
+        m.playSupplyPinRivet(eng, wasPinned ? "unlock" : "lock"),
+      );
+      this.pushToast(
+        "supply-pin",
+        wasPinned ? "已解开货架留门锁" : "已免费锁定 1 格（刷新时不换此格，不冻其余 5 格）",
+        "info",
+      );
+      this.telemetry.recordMicroLoopObservation({ loopType: "supply_pin" });
+      this.telemetry.emit({
+        t_rel_ms: this.telemetry.getRelativeMs(),
+        type: "micro_loop_action",
+        loop_type: "supply_pin",
+        duration_ms: 0,
+        outcome_score: 100,
+        packs_earned: 0,
+      });
+    } catch (err) {
+      this.pushToast("supply-pin-err", err instanceof Error ? err.message : "无法锁定此格", "warn");
+    }
+  }
+
+  async claimRestedHarvest(targetPackId: string): Promise<void> {
+    try {
+      const mc = await this.loadMetaCore();
+      const next = mc.claimRestedHarvestPack(this.committed, targetPackId);
+      this.committed = next;
+      this.lastSupplyPickPackId = targetPackId;
+      this.storage.saveImmediate(next);
+      this.withMetaAudio((m, eng) => m.playRestedHarvestUnwrap(eng));
+      const packName =
+        DEFAULT_PACK_DEFINITIONS.find((p) => p.id === targetPackId)?.name ?? targetPackId;
+      this.pushToast("rested-claim", `休整旅馆包裹入库：${packName} ×1`, "success");
+      this.telemetry.recordMicroLoopObservation({ loopType: "rested_harvest_claim" });
+      this.telemetry.emit({
+        t_rel_ms: this.telemetry.getRelativeMs(),
+        type: "micro_loop_action",
+        loop_type: "rested_harvest_claim",
+        duration_ms: 0,
+        outcome_score: 100,
+        packs_earned: 1,
+      });
+    } catch (err) {
+      this.pushToast("rested-err", err instanceof Error ? err.message : "领取失败", "warn");
+    }
+  }
+
+  async refreshSupply(): Promise<void> {
+    try {
+      const hadPin = this.committed.supply.pinnedSlotIndex !== null;
+      const mc = await this.loadMetaCore();
+      const next = mc.refreshSupplyShelf(this.committed);
+      this.committed = next;
+      this.storage.saveDebounced(next);
+      this.audio.playUiTick();
+      if (hadPin) {
+        this.withMetaAudio((m, eng) => m.playSupplyPinRivet(eng, "hold"));
+      }
+      this.pushToast(
+        "supply-refresh",
+        hadPin ? "已刷新新一轮货架（留门锁格原位保留）" : "已刷新新一轮 6 选 2 补给货架",
+        "info",
+      );
     } catch (err) {
       this.pushToast("supply-err", err instanceof Error ? err.message : "暂无法刷新", "warn");
     }
   }
 
-  craft(
+  openSupplyPickedPack(): void {
+    const target = this.lastSupplyPickPackId;
+    if (target && (this.committed.inventory[target] ?? 0) > 0) {
+      this.committed = { ...this.committed, selectedPackId: target };
+    }
+    this.navigate("/");
+  }
+
+  async craft(
     recipeId: CraftRecipeId,
     options?: { targetPackId?: string; targetCardId?: string },
-  ): PlayerCard | null {
+  ): Promise<PlayerCard | null> {
     if (!this.catalog) return null;
     try {
-      const res = executeCraftRecipe(this.committed, recipeId, this.catalog, options);
+      const mc = await this.loadMetaCore();
+      const res = mc.executeCraftRecipe(this.committed, recipeId, this.catalog, options);
       this.committed = res.nextCommitted;
       this.syncPresentedBalances();
       this.storage.saveImmediate(res.nextCommitted);
-      this.audio.playRevealChord(res.grantedCard ? res.grantedCard.rarity : "R", this.effects);
+      this.audio.playSignatureChord(res.grantedCard ? res.grantedCard.rarity : "R", true);
       if (res.grantedCard) {
+        this.updateSessionPeakAndDiversity([{ card: res.grantedCard, isNew: true }]);
         this.pushToast(
           "craft-card",
           `锻造获得 ${res.grantedCard.handle} (${res.grantedCard.rarity})`,
           "success",
         );
       } else if (res.grantedPackId) {
+        this.lastSupplyPickPackId = res.grantedPackId;
         const name =
           DEFAULT_PACK_DEFINITIONS.find((p) => p.id === res.grantedPackId)?.name ??
           res.grantedPackId;
@@ -959,12 +1677,14 @@ export class AppStore {
     }
   }
 
-  redeemVoucher(targetPackId: string): void {
+  async redeemVoucher(targetPackId: string): Promise<void> {
     try {
-      const next = redeemThemePackVoucher(this.committed, targetPackId);
+      const mc = await this.loadMetaCore();
+      const next = mc.redeemThemePackVoucher(this.committed, targetPackId);
       this.committed = next;
+      this.lastSupplyPickPackId = targetPackId;
       this.storage.saveImmediate(next);
-      this.audio.playUiTick(this.effects);
+      this.audio.playUiTick();
       this.pushToast("voucher", "已兑换 1 个自选主题包", "success");
     } catch (err) {
       this.pushToast("voucher-err", err instanceof Error ? err.message : "兑换失败", "warn");
@@ -972,7 +1692,7 @@ export class AppStore {
   }
 
   // =========================================================================
-  // Binder, Favorites & 5v5/6v6 Dream Roster (/binder & /binder/roster)
+  // Binder, Micro-Folios (M14), Imprints (M13), Wishlist, Lore CDR & Roster (M15)
   // =========================================================================
 
   toggleFavorite(cardId: string): void {
@@ -984,22 +1704,178 @@ export class AppStore {
     this.storage.saveDebounced(this.committed);
   }
 
-  setRosterSlot(slot: DreamRosterSlotKey, cardId: string | null): void {
+  async toggleWishlist(cardId: string): Promise<void> {
     if (!this.catalog) return;
+    try {
+      const wasIn = this.committed.wishlistCardIds.includes(cardId);
+      const mc = await this.loadMetaCore();
+      const next = mc.toggleWishlistCard(this.committed, cardId, this.catalog);
+      this.committed = next;
+      this.storage.saveDebounced(next);
+      if (!wasIn) {
+        this.withRevealAudio((m, eng) => m.playWishlistAdd(eng));
+        this.pushToast("wishlist", "已加入心愿清单（货架将优先标记最佳卡池，不改掉率）", "success");
+      } else {
+        this.audio.playUiTick();
+        this.pushToast("wishlist", "已移出心愿清单", "info");
+      }
+    } catch {
+      // ignore invalid card
+    }
+  }
+
+  async stampImprint(cardId: string, tag: PersonalImprintTag | null): Promise<void> {
+    try {
+      const mc = await this.loadMetaCore();
+      const next = mc.stampCardImprint(this.committed, cardId, tag);
+      this.committed = next;
+      this.storage.saveDebounced(next);
+      if (tag !== null) {
+        this.withRevealAudio((m, eng) => m.playImprintStamp(eng));
+        this.pushToast("imprint", `已盖章个人印记「${tag}」`, "success");
+        this.telemetry.recordMicroLoopObservation({ loopType: "imprint_stamp" });
+        this.telemetry.emit({
+          t_rel_ms: this.telemetry.getRelativeMs(),
+          type: "micro_loop_action",
+          loop_type: "imprint_stamp",
+          duration_ms: 0,
+          outcome_score: 100,
+          packs_earned: 0,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async markLoreRead(cardId: string): Promise<void> {
+    if ((this.committed.collection[cardId] ?? 0) <= 0) return;
+    if (this.committed.readLoreCardIds.includes(cardId)) return;
+    const mc = await this.loadMetaCore();
+    const res = mc.markCardLoreRead(this.committed, cardId);
+    if (res.appliedMs > 0 || res.nextCommitted.readLoreCardIds.length !== this.committed.readLoreCardIds.length) {
+      this.committed = res.nextCommitted;
+      this.storage.saveDebounced(res.nextCommitted);
+      if (res.appliedMs > 0) {
+        this.recordCdrPulse("-1m 档案精读加速", res.appliedMs, res.gainedStacks);
+      }
+    }
+  }
+
+  async sealFolio(folio: MicroFolio): Promise<boolean> {
+    try {
+      const mc = await this.loadMetaCore();
+      const res = mc.sealCompletedFolio(this.committed, folio);
+      this.committed = res.nextCommitted;
+      this.storage.saveImmediate(res.nextCommitted);
+      this.withMetaAudio((m, eng) => m.playFolioWaxSeal(eng));
+      if (res.appliedMs > 0) {
+        this.recordCdrPulse("-1m 封册加速", res.appliedMs, res.gainedStacks);
+      }
+      this.pushToast("folio-seal", `已落火漆封印「${folio.title}」并解锁策展长评`, "success");
+      this.telemetry.recordMicroLoopObservation({ loopType: "folio_seal" });
+      this.telemetry.emit({
+        t_rel_ms: this.telemetry.getRelativeMs(),
+        type: "micro_loop_action",
+        loop_type: "folio_seal",
+        duration_ms: 0,
+        outcome_score: 100,
+        packs_earned: 0,
+      });
+      return true;
+    } catch (err) {
+      this.pushToast("folio-err", err instanceof Error ? err.message : "画册尚未集齐", "warn");
+      return false;
+    }
+  }
+
+  async setBookmark(goal: BookmarkedGoal | null): Promise<void> {
+    const mc = await this.loadMetaCore();
+    this.committed = mc.setBookmarkedGoal(this.committed, goal);
+    this.storage.saveDebounced(this.committed);
+    this.audio.playUiTick();
+    if (goal) {
+      this.pushToast("bookmark", `已夹入书签：${goal.label}`, "info");
+    }
+  }
+
+  /** Quick-slot an owned card directly into the best available 5v5/6v6 Dream Roster slot (S3 1-sec bar). */
+  async quickSlotCardIntoRoster(card: PlayerCard): Promise<boolean> {
+    if (!this.catalog || !this.unlocked.dreamRoster) return false;
+    const slots =
+      this.committed.roster.format === "6v6"
+        ? (["T1", "T2", "D1", "D2", "S1", "S2"] as const)
+        : (["T1", "D1", "D2", "S1", "S2"] as const);
+    const slotRoleMap: Record<DreamRosterSlotKey, "TANK" | "DAMAGE" | "SUPPORT"> = {
+      T1: "TANK",
+      T2: "TANK",
+      D1: "DAMAGE",
+      D2: "DAMAGE",
+      S1: "SUPPORT",
+      S2: "SUPPORT",
+    };
+
+    let chosenSlot: DreamRosterSlotKey | null = null;
+    let lowestOvr = Infinity;
+    for (const s of slots) {
+      if (!card.eligibleRoles.includes(slotRoleMap[s])) continue;
+      const curId = this.committed.roster.slots[s];
+      if (!curId) {
+        chosenSlot = s;
+        break;
+      }
+      const curCard = this.catalog.cardById.get(curId);
+      if (curCard && curCard.playerId === card.playerId) {
+        chosenSlot = s;
+        break;
+      }
+      if (curCard && curCard.ovr < lowestOvr) {
+        lowestOvr = curCard.ovr;
+        chosenSlot = s;
+      }
+    }
+    if (!chosenSlot) return false;
+    await this.setRosterSlot(chosenSlot, card.id);
+    this.pushToast("roster-airdrop", `${card.handle} 已空降梦之队 ${chosenSlot} 首发`, "success");
+    return true;
+  }
+
+  async setRosterSlot(slot: DreamRosterSlotKey, cardId: string | null): Promise<void> {
+    if (!this.catalog) return;
+    const mc = await this.loadMetaCore();
     const nextRoster = {
       ...this.committed.roster,
       slots: { ...this.committed.roster.slots, [slot]: cardId },
     };
-    const draft: CommittedState = {
+    let draft: CommittedState = {
       ...this.committed,
       updatedAt: Date.now(),
       roster: nextRoster,
     };
-    const evalRes = evaluateTrophies(draft, this.catalog, ["roster"]);
-    this.committed = { ...draft, trophies: evalRes.nextTrophies };
+    const evalRes = mc.evaluateTrophies(draft, this.catalog, ["roster"]);
+    draft = { ...draft, trophies: evalRes.nextTrophies };
+
+    const validation = mc.validateDreamRoster(draft.roster, draft.collection, this.catalog);
+    const cdrRes = mc.recordNewRosterReactionsCdr(
+      draft,
+      validation.activeReactions.map((r) => r.code),
+    );
+    this.committed = cdrRes.nextCommitted;
     this.storage.saveDebounced(this.committed);
+
     if (cardId) {
-      this.audio.playUiTick(this.effects);
+      this.lastRosterCascadeTick += 1;
+      this.lastRosterReactionCount = validation.activeReactions.length;
+      if (validation.filledCount >= 3 || validation.activeReactions.length > 0) {
+        this.withMetaAudio((m, eng) =>
+          m.playRosterCascade(eng, validation.filledCount, validation.activeReactions.length),
+        );
+      } else {
+        this.audio.playUiTick();
+      }
+      if (cdrRes.appliedMs > 0) {
+        this.recordCdrPulse("-1m 羁绊共振加速", cdrRes.appliedMs, cdrRes.gainedStacks);
+      }
       this.telemetry.recordMicroLoopObservation({ loopType: "roster_slot" });
       this.telemetry.emit({
         t_rel_ms: this.telemetry.getRelativeMs(),
@@ -1029,12 +1905,12 @@ export class AppStore {
   }
 
   // =========================================================================
-  // Pacing Controls, Lab Sandbox, Debriefing & Save Import/Export
+  // Pacing Controls, Volume (local-only!), Lab Sandbox, Debriefing & Save
   // =========================================================================
 
   toggleMute(): void {
     const nextMuted = !this.committed.preferences.audioMuted;
-    this.audio.setMuted(nextMuted);
+    this.audio.setMuted(nextMuted, true);
     this.committed = {
       ...this.committed,
       preferences: { ...this.committed.preferences, audioMuted: nextMuted },
@@ -1047,6 +1923,17 @@ export class AppStore {
       new_state: nextMuted,
       session_packs_so_far: this.fsm.sessionPacksOpened,
     });
+  }
+
+  /** Local-only power-law volume control [0, 1] (NEVER emitted in telemetry!). */
+  setAudioVolume(volume: number): void {
+    const safe = Math.round(Math.min(1, Math.max(0, volume)) * 100) / 100;
+    this.audio.setVolume(safe, true);
+    this.committed = {
+      ...this.committed,
+      preferences: { ...this.committed.preferences, audioVolume: safe },
+    };
+    this.storage.saveDebounced(this.committed);
   }
 
   toggleFastMode(): void {
@@ -1071,10 +1958,70 @@ export class AppStore {
 
   toggleSmartSuspense(): void {
     const next = !this.committed.preferences.smartSuspenseProtect;
+    this.audio.setSmartSuspenseProtect(next);
     this.committed = {
       ...this.committed,
       preferences: { ...this.committed.preferences, smartSuspenseProtect: next },
     };
+    this.storage.saveDebounced(this.committed);
+    this.telemetry.emit({
+      t_rel_ms: this.telemetry.getRelativeMs(),
+      type: "pacing_control_toggle",
+      control: "smart_suspense",
+      new_state: next,
+      session_packs_so_far: this.fsm.sessionPacksOpened,
+    });
+  }
+
+  toggleSlowRoll(): void {
+    const next = !this.committed.preferences.slowRollEnabled;
+    this.committed = {
+      ...this.committed,
+      preferences: { ...this.committed.preferences, slowRollEnabled: next },
+    };
+    this.storage.saveDebounced(this.committed);
+    this.telemetry.emit({
+      t_rel_ms: this.telemetry.getRelativeMs(),
+      type: "pacing_control_toggle",
+      control: "slow_roll",
+      new_state: next,
+      session_packs_so_far: this.fsm.sessionPacksOpened,
+    });
+  }
+
+  async toggleGyroTilt(): Promise<void> {
+    const next = !this.committed.preferences.gyroTiltEnabled;
+    if (next && typeof window !== "undefined") {
+      const dmo = window.DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<"granted" | "denied">;
+      };
+      if (dmo && typeof dmo.requestPermission === "function") {
+        try {
+          const perm = await dmo.requestPermission();
+          if (perm !== "granted") {
+            this.pushToast("gyro-denied", "未授予陀螺仪权限，仍可使用单指微倾把玩", "info");
+            return;
+          }
+        } catch {
+          this.pushToast("gyro-err", "当前设备暂不支持陀螺仪授权", "info");
+          return;
+        }
+      }
+    }
+    this.committed = {
+      ...this.committed,
+      preferences: { ...this.committed.preferences, gyroTiltEnabled: next },
+    };
+    this.storage.saveDebounced(this.committed);
+  }
+
+  setReducedMotionOverride(override: boolean | null): void {
+    this.committed = {
+      ...this.committed,
+      preferences: { ...this.committed.preferences, reducedMotionOverride: override },
+    };
+    this.audio.setReducedMotion(this.isReducedMotion());
+    this.syncReducedMotionDom();
     this.storage.saveDebounced(this.committed);
   }
 
@@ -1168,18 +2115,20 @@ export class AppStore {
     return JSON.stringify(this.committed, null, 2);
   }
 
-  importSaveJson(rawText: string): { ok: boolean; summary: string } {
+  async importSaveJson(rawText: string): Promise<{ ok: boolean; summary: string }> {
     if (!this.catalog) {
       return { ok: false, summary: "卡库尚未加载完成。" };
     }
-    const res = sanitizeSave(rawText, this.catalog);
+    const mc = await this.loadMetaCore();
+    const res = mc.sanitizeSave(rawText, this.catalog);
     if (!res.ok) {
       return { ok: false, summary: `导入被拒绝（${res.errorCode}）：${res.message}` };
     }
-    this.effects.dispose();
+    this.packEffects.reset();
     this.committed = res.state;
     this.fsm = createInitialFsmContext(res.state);
-    this.audio.setMuted(res.state.preferences.audioMuted);
+    this.syncAudioPreferences();
+    this.syncReducedMotionDom();
     this.storage.saveImmediate(res.state);
 
     const ignoredCount =
@@ -1193,7 +2142,7 @@ export class AppStore {
   }
 
   resetLocalSave(): void {
-    this.effects.dispose();
+    this.packEffects.reset();
     this.storage.clear();
     const fresh = createInitialState();
     this.committed = this.entry.labOverride ? applyLabOverride(fresh) : fresh;
@@ -1201,6 +2150,16 @@ export class AppStore {
     this.ultDraft = null;
     this.blitzSession = null;
     this.blitzLastReward = null;
+    this.sessionBlitzRounds = 0;
+    this.goldenShowcaseActive = false;
+    this.sessionPeakCard = null;
+    this.activeSlowRoll = null;
+    this.overloadCardIndex = null;
+    // A-F7: explicitly restore audio engine mute/volume state on reset
+    this.audio.setMuted(false);
+    this.audio.setVolume(0.8);
+    this.syncAudioPreferences();
+    this.syncReducedMotionDom();
     this.storage.saveImmediate(this.committed);
     this.pushToast("save-reset", "已重置本地游戏进度（初始 6 包）", "info");
   }

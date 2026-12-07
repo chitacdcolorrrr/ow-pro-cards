@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <rect width="1200" height="630" fill="#F5F2EB"/>
+  <path d="M0 90H1200M0 180H1200M0 270H1200M0 360H1200M0 450H1200M0 540H1200M120 0V630M240 0V630M360 0V630M480 0V630M600 0V630M720 0V630M840 0V630M960 0V630M1080 0V630" stroke="#181B20" stroke-opacity="0.045" stroke-width="1"/>
+  <rect x="64" y="64" width="1072" height="502" rx="18" fill="#FFFFFF" stroke="#181B20" stroke-opacity="0.14" stroke-width="1.5"/>
+  <rect x="104" y="106" width="290" height="406" rx="16" fill="#181B20"/>
+  <rect x="104" y="106" width="290" height="10" rx="4" fill="#F06A00"/>
+  <rect x="128" y="142" width="242" height="338" rx="10" fill="none" stroke="#F5F2EB" stroke-opacity="0.22" stroke-width="1.5"/>
+  <polygon points="249,232 308,266 308,334 249,368 190,334 190,266" fill="none" stroke="#F06A00" stroke-width="2.5"/>
+  <text x="249" y="312" text-anchor="middle" fill="#F5F2EB" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="34" font-weight="700">OW</text>
+  <text x="249" y="446" text-anchor="middle" fill="#F06A00" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14" letter-spacing="3">ARCHIVAL FOIL PACK</text>
+  <rect x="442" y="138" width="136" height="30" rx="4" fill="#B84400"/>
+  <text x="510" y="158" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13" font-weight="700">ZERO-DEADTIME</text>
+  <text x="442" y="246" fill="#181B20" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="56" font-weight="800">OW PRO CARDS</text>
+  <text x="442" y="302" fill="#474D57" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="28" font-weight="600">守望先锋全球职业选手球星卡 · 行为心理学实验室</text>
+  <text x="442" y="368" fill="#555C66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="19">336 CURATED CARDS · 36 MICRO-FOLIOS · WEB AUDIO DSP · EXP 2 × EXP 3</text>
+  <line x1="442" y1="430" x2="1088" y2="430" stroke="#181B20" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="442" y="476" fill="#181B20" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="18" font-weight="700">hqh · ow-cards.tnyh0330.com</text>
+  <text x="1088" y="476" text-anchor="end" fill="#555C66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16">ZERO TRACKING · HARD CSP 'SELF'</text>
+</svg>

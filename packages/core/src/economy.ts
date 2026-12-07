@@ -9,6 +9,8 @@ import {
   resolveEffectiveOdds,
 } from "./packs.js";
 import {
+  SSR_MIDPOINT_RELAY_DUST,
+  SSR_MIDPOINT_RELAY_PITY,
   advancePityCounters,
   rollSingleCardWithPity,
   sampleRarity,
@@ -17,20 +19,28 @@ import {
 } from "./pity.js";
 import { defaultRng, rngPick, rngShuffle, type Rng } from "./prng.js";
 import {
+  PERSONAL_IMPRINT_TAGS,
   RARITY_ORDER,
   STAT_KEYS,
+  type BookmarkedGoal,
   type CommittedState,
   type ConcreteRole,
   type DrawnCardRecord,
   type DreamRosterFormat,
   type DreamRosterSlotKey,
   type DreamRosterState,
+  type Era,
   type PackDefinition,
   type PendingRevealBatch,
+  type PersonalImprintTag,
   type PlayerCard,
   type Rarity,
+  type Region,
+  type Role,
   type StatKey,
+  type StatsTuple,
   type SupplyStationState,
+  type UltDraftState,
 } from "./types.js";
 
 // ============================================================================
@@ -81,13 +91,30 @@ export const ULT_CHARGE_NEW_BONUS: Readonly<Record<Rarity, number>> = {
 };
 export const ULT_CHARGE_MAX = 100;
 
-/** Supply Station (6-pick-2) timing and limits. */
-export const SUPPLY_RECHARGE_MS = 8 * 60 * 1000; // 8 minutes per stack
+/** Supply Station (6-pick-2, player-controlled tickets, 15m active + 1/3 rested harvest). */
+export const SUPPLY_RECHARGE_MS = 15 * 60 * 1000; // 15 minutes per active refresh ticket
+export const SUPPLY_RESTED_TICK_MS = 45 * 60 * 1000; // 1/3 cadence after active cap = 45 min / half-pack tick
+export const SUPPLY_RESTED_TICKS_PER_PACK = 2; // 2 ticks (90 min) -> 1 selectable rested single-pack voucher
+export const SUPPLY_RESTED_BASE_MAX_PACKS = 16; // Exact 24h offline coverage (16 * 90 min)
+export const SUPPLY_RESTED_LV10_MAX_PACKS = 32; // Exact 48h offline coverage at Lv.10 (32 * 90 min)
+export const ACTIVE_CDR_BLITZ_GOLD_MS = 3 * 60 * 1000; // -3 min per gold-tier blitz round
+export const ACTIVE_CDR_BLITZ_MASTER_MS = 2 * 60 * 1000; // -2 min per master-tier blitz round
+export const ACTIVE_CDR_NON_BLITZ_MS = 1 * 60 * 1000; // -1 min per new roster chemistry / folio seal / first lore read
+export const ACTIVE_CDR_NON_BLITZ_CYCLE_CAP_MS = 4 * 60 * 1000; // Max -4 min non-blitz CDR per 15m cycle
 export const SUPPLY_SHELF_SIZE = 6;
 export const SUPPLY_FREE_PICKS = 2;
 export const SUPPLY_EXTRA_PICK_COST_DUST = 180;
 export const SUPPLY_BASE_MAX_STACKS = 4;
 export const SUPPLY_LV10_MAX_STACKS = 6;
+
+/** Max Lv.8 Wishlist target cards (zero drop-rate modification). */
+export const MAX_WISHLIST_CARDS = 3;
+
+/** Scouting Blitz 3-tier clue timing & anti-mash lock (Direction 1 D3-A). */
+export const BLITZ_MIN_READ_LOCK_MS = 800;
+export const BLITZ_CLUE_TIMINGS_MS = [0, 2500, 5000] as const;
+export const BLITZ_GOLD_MAX_ROUNDS = 3; // Rounds 1..3
+export const BLITZ_MASTER_MAX_ROUNDS = 6; // Rounds 4..6; 7+ -> free_practice
 
 /** Max packs allowed in one multi-open batch ("全开" cap = 10 packs = 30 cards). */
 export const MAX_BATCH_PACKS = 10;
@@ -193,7 +220,8 @@ export function getUnlockedFeatures(
   return {
     binderAndHonors: totalPacksOpened >= 1,
     supplyAndForge: level >= 2,
-    dreamRoster: level >= 3,
+    // Direction 1 D5-A: early 5v5 Dream Roster unlock at pack #2 (or Lv.3)
+    dreamRoster: totalPacksOpened >= 2 || level >= 3,
     fastMode: level >= 5 || totalPacksOpened >= 5,
     wishlist: level >= 8,
     supplyCapSixAndDustBonus: level >= 10,
@@ -202,6 +230,10 @@ export function getUnlockedFeatures(
 
 export function getSupplyMaxStacks(level: number): number {
   return level >= 10 ? SUPPLY_LV10_MAX_STACKS : SUPPLY_BASE_MAX_STACKS;
+}
+
+export function getSupplyRestedMaxPacks(level: number): number {
+  return level >= 10 ? SUPPLY_RESTED_LV10_MAX_PACKS : SUPPLY_RESTED_BASE_MAX_PACKS;
 }
 
 export function computeCardDuplicateDust(rarity: Rarity, level: number): number {
@@ -338,6 +370,8 @@ export function openPacks(
   let totalDeltaDust = 0;
   let totalDeltaPrisms = 0;
   let totalDeltaUltCharge = 0;
+  let ssrMidpointRelayHit = false;
+  let relayDustGranted = 0;
 
   for (let pIdx = 0; pIdx < safeBatchPacks; pIdx++) {
     totalPacksOpened += 1;
@@ -364,6 +398,8 @@ export function openPacks(
         }
       }
 
+      const prevSsrPity = pity.ssrPity;
+
       const roll = rollSingleCardWithPity({
         pity,
         resolvedOdds,
@@ -378,6 +414,16 @@ export function openPacks(
 
       pity = roll.nextPity;
       totalCardsDrawn += 1;
+
+      // D4-A: 25-pull deterministic SSR midpoint relay (+30 dust, zero drop-rate change)
+      if (
+        resolvedOdds.pityEligible.ssr &&
+        prevSsrPity < SSR_MIDPOINT_RELAY_PITY &&
+        pity.ssrPity === SSR_MIDPOINT_RELAY_PITY
+      ) {
+        ssrMidpointRelayHit = true;
+        relayDustGranted += SSR_MIDPOINT_RELAY_DUST;
+      }
 
       const card = roll.card;
       const prevOwned = nextCollection[card.id] ?? 0;
@@ -424,7 +470,16 @@ export function openPacks(
         overloadReversal: roll.overloadReversal,
         fromFiftyFiftyStandard: roll.fromFiftyFiftyStandard,
         triggeredPity: roll.triggeredPity,
+        usedProbabilities: { ...roll.usedProbabilities },
       });
+    }
+
+    // Track packs elapsed since last SSR+ reset for 0-3 pack cross-track relay HUD (D4-A)
+    if (!packHasSsrPlus && pity.packsSinceSsrReset !== null) {
+      pity = {
+        ...pity,
+        packsSinceSsrReset: pity.packsSinceSsrReset + 1,
+      };
     }
   }
 
@@ -434,7 +489,8 @@ export function openPacks(
       (nextInventory["ow-core"] ?? 0) + levelRes.bonusCorePacks;
   }
 
-  const nextDust = state.dust + totalDeltaDust + levelRes.bonusDust;
+  const nextDust =
+    state.dust + totalDeltaDust + relayDustGranted + levelRes.bonusDust;
   const nextPrisms = state.prisms + totalDeltaPrisms;
   const nextUltCharge = Math.min(
     ULT_CHARGE_MAX,
@@ -442,6 +498,12 @@ export function openPacks(
   );
   const nextThemeVouchers =
     state.themePackVouchers + levelRes.bonusThemeVouchers;
+
+  const isAllDuplicateLowRarity =
+    drawnRecords.length > 0 &&
+    drawnRecords.every(
+      (r) => !r.isNew && RARITY_ORDER[r.card.rarity] <= RARITY_ORDER.R,
+    );
 
   const highlightIndices = selectHighlightIndices(drawnRecords);
   const batchId = `batch_${now}_${totalPacksOpened}`;
@@ -488,8 +550,11 @@ export function openPacks(
     maxRarity,
     newCount,
     dupCount,
+    isAllDuplicateLowRarity,
+    ssrMidpointRelayHit,
+    relayDustGranted,
     totalDeltaXp,
-    totalDeltaDust,
+    totalDeltaDust: totalDeltaDust + relayDustGranted,
     totalDeltaPrisms,
     totalDeltaUltCharge,
     ssrPityBefore,
@@ -682,55 +747,159 @@ export function redeemThemePackVoucher(
 }
 
 // ============================================================================
-// Supply Station (6-Pick-2, 8-min Recharge, Offline Accrual, Cap 4 -> 6 at Lv.10)
+// Supply Station (D2-A: 15m Active Tickets + 1-Slot Door Pin + Active CDR + Rested Harvest Pool)
 // ============================================================================
 
 export function generateSupplyShelf(
   rng: Rng = defaultRng,
   candidatePackIds: readonly string[] = THEME_PACK_IDS,
+  pinnedSlot?: { index: number; packId: string } | null,
 ): string[] {
   const unique = Array.from(new Set(candidatePackIds));
+  if (
+    pinnedSlot &&
+    pinnedSlot.index >= 0 &&
+    pinnedSlot.index < SUPPLY_SHELF_SIZE &&
+    unique.includes(pinnedSlot.packId)
+  ) {
+    const others = rngShuffle(
+      rng,
+      unique.filter((pid) => pid !== pinnedSlot.packId),
+    );
+    const out: string[] = [];
+    let cursor = 0;
+    for (let i = 0; i < SUPPLY_SHELF_SIZE; i++) {
+      if (i === pinnedSlot.index) {
+        out.push(pinnedSlot.packId);
+      } else if (cursor < others.length) {
+        out.push(others[cursor++]!);
+      }
+    }
+    return out;
+  }
   const shuffled = rngShuffle(rng, unique);
   return shuffled.slice(0, Math.min(SUPPLY_SHELF_SIZE, shuffled.length));
 }
 
-/** Accrue offline supply stacks (+1 per 8 minutes up to cap 4, or 6 at Lv.10). */
+function advanceRestedHarvest(
+  restedTicks: number,
+  restedPacks: number,
+  maxRestedPacks: number,
+  elapsedMs: number,
+  anchorAt: number,
+  clampedNow: number,
+): { restedTicks: number; restedPacks: number; lastRestedAccrualAt: number } {
+  if (restedPacks >= maxRestedPacks) {
+    return {
+      restedTicks: 0,
+      restedPacks: maxRestedPacks,
+      lastRestedAccrualAt: clampedNow,
+    };
+  }
+  const gainedTicks = Math.floor(Math.max(0, elapsedMs) / SUPPLY_RESTED_TICK_MS);
+  if (gainedTicks <= 0) {
+    return {
+      restedTicks,
+      restedPacks,
+      lastRestedAccrualAt: anchorAt,
+    };
+  }
+  const totalTicks = restedTicks + gainedTicks;
+  const gainedPacks = Math.floor(totalTicks / SUPPLY_RESTED_TICKS_PER_PACK);
+  const nextPacks = Math.min(maxRestedPacks, restedPacks + gainedPacks);
+  const nextTicks =
+    nextPacks >= maxRestedPacks ? 0 : totalTicks % SUPPLY_RESTED_TICKS_PER_PACK;
+  const nextAnchor =
+    nextPacks >= maxRestedPacks
+      ? clampedNow
+      : anchorAt + gainedTicks * SUPPLY_RESTED_TICK_MS;
+  return {
+    restedTicks: nextTicks,
+    restedPacks: nextPacks,
+    lastRestedAccrualAt: nextAnchor,
+  };
+}
+
+/**
+ * Dual-layer Supply Station accrual (D2-A):
+ * - Active refresh tickets: +1 per 15 min up to cap 4 (Lv.10 -> 6)
+ * - Once active tickets reach cap, overflow seamlessly enters the Rested Harvest pool at 1/3 cadence
+ *   (45 min/tick -> 90 min/selectable single theme pack; cap 16 = 24h, Lv.10 cap 32 = 48h).
+ */
 export function accrueSupplyStacks(
   supply: Readonly<SupplyStationState>,
   level: number,
   now: number = Date.now(),
 ): SupplyStationState {
   const maxStacks = getSupplyMaxStacks(level);
-  const clampedNow = Math.max(now, supply.lastAccrualAt);
+  const maxRestedPacks = getSupplyRestedMaxPacks(level);
+  const baseRestedAnchor = supply.lastRestedAccrualAt || supply.lastAccrualAt;
+  const clampedNow = Math.max(now, supply.lastAccrualAt, baseRestedAnchor);
 
   if (supply.stacks >= maxStacks) {
+    const rested = advanceRestedHarvest(
+      supply.restedTicks ?? 0,
+      supply.restedPacks ?? 0,
+      maxRestedPacks,
+      clampedNow - baseRestedAnchor,
+      baseRestedAnchor,
+      clampedNow,
+    );
     return {
       ...supply,
       stacks: maxStacks,
       lastAccrualAt: clampedNow,
+      nonBlitzCdrUsedInCycleMs: 0,
+      restedTicks: rested.restedTicks,
+      restedPacks: rested.restedPacks,
+      lastRestedAccrualAt: rested.lastRestedAccrualAt,
     };
   }
 
   const elapsed = clampedNow - supply.lastAccrualAt;
   const gained = Math.floor(elapsed / SUPPLY_RECHARGE_MS);
   if (gained <= 0) {
-    return { ...supply };
+    return {
+      ...supply,
+      lastRestedAccrualAt: clampedNow,
+    };
   }
 
-  const nextStacks = Math.min(maxStacks, supply.stacks + gained);
-  const nextLastAccrualAt =
-    nextStacks >= maxStacks
-      ? clampedNow
-      : supply.lastAccrualAt + gained * SUPPLY_RECHARGE_MS;
+  const stacksNeeded = maxStacks - supply.stacks;
+  if (gained < stacksNeeded) {
+    return {
+      ...supply,
+      stacks: supply.stacks + gained,
+      lastAccrualAt: supply.lastAccrualAt + gained * SUPPLY_RECHARGE_MS,
+      nonBlitzCdrUsedInCycleMs: 0,
+      lastRestedAccrualAt: clampedNow,
+    };
+  }
+
+  // Active stacks crossed cap during offline interval -> route remaining time to Rested Harvest!
+  const filledAt = supply.lastAccrualAt + stacksNeeded * SUPPLY_RECHARGE_MS;
+  const overflowMs = Math.max(0, clampedNow - filledAt);
+  const rested = advanceRestedHarvest(
+    supply.restedTicks ?? 0,
+    supply.restedPacks ?? 0,
+    maxRestedPacks,
+    overflowMs,
+    filledAt,
+    clampedNow,
+  );
 
   return {
     ...supply,
-    stacks: nextStacks,
-    lastAccrualAt: nextLastAccrualAt,
+    stacks: maxStacks,
+    lastAccrualAt: clampedNow,
+    nonBlitzCdrUsedInCycleMs: 0,
+    restedTicks: rested.restedTicks,
+    restedPacks: rested.restedPacks,
+    lastRestedAccrualAt: rested.lastRestedAccrualAt,
   };
 }
 
-/** Milliseconds remaining until the next Supply Station stack (0 if at cap). */
+/** Milliseconds remaining until the next Supply Station active ticket (0 if at cap). */
 export function getMsUntilNextSupplyStack(
   supply: Readonly<SupplyStationState>,
   level: number,
@@ -743,11 +912,177 @@ export function getMsUntilNextSupplyStack(
   return Math.max(0, SUPPLY_RECHARGE_MS - elapsed);
 }
 
+export interface SupplyLiquidGaugeState {
+  stacks: number;
+  maxStacks: number;
+  /** Strictly linear [0, 1] fill progress for the next active ticket (0 when at cap). */
+  partialFill: number;
+  msRemaining: number;
+  /** True only when < 45s remain before next active ticket (gentle 0.5Hz edge pulse, S4). */
+  nearReadyPulse: boolean;
+  /** True only when <= 5.0s remain (Harrison short-range sprint boundary, M16). */
+  finalSprintActive: boolean;
+  restedPacks: number;
+  restedMaxPacks: number;
+  restedTicks: number;
+}
+
+/** Clockless liquid gauge readout for PackStage S4 HUD (strictly linear fill, zero MM:SS anxiety). */
+export function getSupplyLiquidProgress(
+  supply: Readonly<SupplyStationState>,
+  level: number,
+  now: number = Date.now(),
+): SupplyLiquidGaugeState {
+  const accrued = accrueSupplyStacks(supply, level, now);
+  const maxStacks = getSupplyMaxStacks(level);
+  const restedMaxPacks = getSupplyRestedMaxPacks(level);
+  const msRemaining =
+    accrued.stacks >= maxStacks
+      ? 0
+      : Math.max(0, SUPPLY_RECHARGE_MS - Math.max(0, now - accrued.lastAccrualAt));
+  const partialFill =
+    accrued.stacks >= maxStacks
+      ? 0
+      : Math.min(1, Math.max(0, 1 - msRemaining / SUPPLY_RECHARGE_MS));
+  return {
+    stacks: accrued.stacks,
+    maxStacks,
+    partialFill,
+    msRemaining,
+    nearReadyPulse: accrued.stacks < maxStacks && msRemaining > 0 && msRemaining < 45_000,
+    finalSprintActive: accrued.stacks < maxStacks && msRemaining > 0 && msRemaining <= 5_000,
+    restedPacks: accrued.restedPacks,
+    restedMaxPacks,
+    restedTicks: accrued.restedTicks,
+  };
+}
+
+export interface ActiveCdrResult {
+  nextCommitted: CommittedState;
+  appliedMs: number;
+  gainedStacks: number;
+}
+
+/**
+ * Active Gameplay Cooldown Reduction (D2-A / Perez & Dickinson 2020):
+ * - Blitz source: gold -3 min / master -2 min (uncapped per cycle)
+ * - Meta source (new 5v5 chemistry / folio seal / first lore read): -1 min, capped at -4 min per 15m cycle.
+ */
+export function applyActiveSupplyCdr(
+  state: Readonly<CommittedState>,
+  deltaMs: number,
+  source: "blitz" | "meta",
+  now: number = Date.now(),
+): ActiveCdrResult {
+  const accrued = accrueSupplyStacks(state.supply, state.level, now);
+  const maxStacks = getSupplyMaxStacks(state.level);
+  if (deltaMs <= 0 || accrued.stacks >= maxStacks) {
+    return {
+      nextCommitted: { ...state, supply: accrued },
+      appliedMs: 0,
+      gainedStacks: 0,
+    };
+  }
+
+  let effectiveMs = Math.floor(deltaMs);
+  let nextNonBlitzUsed = accrued.nonBlitzCdrUsedInCycleMs;
+  if (source === "meta") {
+    const remainingCap = Math.max(
+      0,
+      ACTIVE_CDR_NON_BLITZ_CYCLE_CAP_MS - accrued.nonBlitzCdrUsedInCycleMs,
+    );
+    effectiveMs = Math.min(effectiveMs, remainingCap);
+    nextNonBlitzUsed += effectiveMs;
+  }
+
+  if (effectiveMs <= 0) {
+    return {
+      nextCommitted: { ...state, supply: accrued },
+      appliedMs: 0,
+      gainedStacks: 0,
+    };
+  }
+
+  const shiftedSupply: SupplyStationState = {
+    ...accrued,
+    lastAccrualAt: accrued.lastAccrualAt - effectiveMs,
+    nonBlitzCdrUsedInCycleMs: nextNonBlitzUsed,
+  };
+  const nextSupply = accrueSupplyStacks(shiftedSupply, state.level, now);
+  const gainedStacks = Math.max(0, nextSupply.stacks - accrued.stacks);
+
+  return {
+    nextCommitted: {
+      ...state,
+      updatedAt: now,
+      supply: nextSupply,
+    },
+    appliedMs: effectiveMs,
+    gainedStacks,
+  };
+}
+
+/** Free 1-slot "Keep One Door Open" pin toggle (never freezes the other 5 shelf slots). */
+export function toggleSupplyPinSlot(
+  state: Readonly<CommittedState>,
+  slotIndex: number,
+  now: number = Date.now(),
+): CommittedState {
+  const accrued = accrueSupplyStacks(state.supply, state.level, now);
+  if (
+    !Number.isInteger(slotIndex) ||
+    slotIndex < 0 ||
+    slotIndex >= accrued.shelfPackIds.length
+  ) {
+    throw new Error(`Invalid supply slotIndex for pin: ${slotIndex}`);
+  }
+  if (accrued.pickedIndices.includes(slotIndex)) {
+    throw new Error("Cannot pin a supply slot that was already claimed in this round");
+  }
+  const nextPin = accrued.pinnedSlotIndex === slotIndex ? null : slotIndex;
+  return {
+    ...state,
+    updatedAt: now,
+    supply: {
+      ...accrued,
+      pinnedSlotIndex: nextPin,
+    },
+  };
+}
+
+/** Redeem 1 Rested Harvest voucher into any selectable theme pack (D2-A). */
+export function claimRestedHarvestPack(
+  state: Readonly<CommittedState>,
+  targetPackId: string,
+  now: number = Date.now(),
+): CommittedState {
+  const accrued = accrueSupplyStacks(state.supply, state.level, now);
+  if (accrued.restedPacks < 1) {
+    throw new Error("No Rested Harvest vouchers available");
+  }
+  if (!THEME_PACK_IDS.includes(targetPackId)) {
+    throw new Error(`Invalid theme packId for Rested Harvest: ${targetPackId}`);
+  }
+  return {
+    ...state,
+    updatedAt: now,
+    inventory: {
+      ...state.inventory,
+      [targetPackId]: (state.inventory[targetPackId] ?? 0) + 1,
+    },
+    supply: {
+      ...accrued,
+      restedPacks: accrued.restedPacks - 1,
+    },
+  };
+}
+
 /**
  * Pick one slot from the 6-pack Supply Station shelf:
- * - Pick 1 consumes 1 stack (requires stacks >= 1 after offline accrual)
+ * - Pick 1 consumes 1 active refresh ticket (requires stacks >= 1 after accrual)
  * - Pick 2 is free within the same active round
  * - Pick 3 is optional for 180 dust (once per round)
+ * - Picking a pinned slot automatically clears the pin cleanly.
  */
 export function pickSupplySlot(
   state: Readonly<CommittedState>,
@@ -800,6 +1135,8 @@ export function pickSupplySlot(
     ...accrued,
     stacks: nextStacks,
     pickedIndices: [...accrued.pickedIndices, slotIndex],
+    pinnedSlotIndex:
+      accrued.pinnedSlotIndex === slotIndex ? null : accrued.pinnedSlotIndex,
     extraPickPurchased,
     roundsClaimed,
   };
@@ -820,7 +1157,10 @@ export function pickSupplySlot(
   };
 }
 
-/** Rotate to a fresh 6-pack supply shelf once at least 2 free picks have been made and stacks >= 1. */
+/**
+ * Player-controlled shelf rotation (D2-A):
+ * Preserves the pinned slot (if any & unclaimed) in place while replacing the other 5 slots.
+ */
 export function refreshSupplyShelf(
   state: Readonly<CommittedState>,
   rng: Rng = defaultRng,
@@ -833,13 +1173,27 @@ export function refreshSupplyShelf(
   if (accrued.stacks < 1) {
     throw new Error("Need at least 1 supply stack to start a new shelf round");
   }
+
+  const pinIdx = accrued.pinnedSlotIndex;
+  const pinnedPackId =
+    pinIdx !== null && !accrued.pickedIndices.includes(pinIdx)
+      ? accrued.shelfPackIds[pinIdx]
+      : undefined;
+
+  const nextShelf = generateSupplyShelf(
+    rng,
+    THEME_PACK_IDS,
+    pinnedPackId && pinIdx !== null ? { index: pinIdx, packId: pinnedPackId } : null,
+  );
+
   return {
     ...state,
     updatedAt: now,
     supply: {
       ...accrued,
-      shelfPackIds: generateSupplyShelf(rng),
+      shelfPackIds: nextShelf,
       pickedIndices: [],
+      pinnedSlotIndex: pinnedPackId && pinIdx !== null ? pinIdx : null,
       extraPickPurchased: false,
     },
   };
@@ -915,6 +1269,56 @@ export function generateUltDraftChoices(
   };
 }
 
+/** Resolve a persisted UltDraftState back into full PlayerCard objects (F4). */
+export function resolvePendingUltDraft(
+  draftState: Readonly<UltDraftState> | null | undefined,
+  catalog: CatalogIndex,
+): UltDraftSession | null {
+  if (!draftState) return null;
+  const c0 = catalog.cardById.get(draftState.cardIds[0]);
+  const c1 = catalog.cardById.get(draftState.cardIds[1]);
+  const c2 = catalog.cardById.get(draftState.cardIds[2]);
+  if (!c0 || !c1 || !c2) return null;
+  return {
+    choices: [c0, c1, c2],
+    createdAt: draftState.createdAt,
+  };
+}
+
+/**
+ * Open or resume a persisted 3-pick-1 Ult Draft (F4 anti-reroll lock):
+ * Closing the modal ("暂缓选择") NEVER destroys the candidate pool; re-opening returns the exact same 3 cards.
+ */
+export function openOrResumeUltDraft(
+  state: Readonly<CommittedState>,
+  catalog: CatalogIndex,
+  rng: Rng = defaultRng,
+  now: number = Date.now(),
+): { nextCommitted: CommittedState; session: UltDraftSession; reused: boolean } {
+  const existing = resolvePendingUltDraft(state.pendingUltDraft, catalog);
+  if (existing) {
+    return {
+      nextCommitted: { ...state },
+      session: existing,
+      reused: true,
+    };
+  }
+  const session = generateUltDraftChoices(state, catalog, rng, now);
+  const pendingUltDraft: UltDraftState = {
+    cardIds: [session.choices[0].id, session.choices[1].id, session.choices[2].id],
+    createdAt: session.createdAt,
+  };
+  return {
+    nextCommitted: {
+      ...state,
+      updatedAt: now,
+      pendingUltDraft,
+    },
+    session,
+    reused: false,
+  };
+}
+
 export interface ClaimUltDraftResult {
   nextCommitted: CommittedState;
   chosenCard: PlayerCard;
@@ -982,6 +1386,7 @@ export function claimUltDraftChoice(
     dust: state.dust + deltaDust + lvRes.bonusDust,
     prisms: state.prisms + deltaPrisms,
     ultCharge: 0,
+    pendingUltDraft: null,
     themePackVouchers: state.themePackVouchers + lvRes.bonusThemeVouchers,
     totalCardsDrawn: state.totalCardsDrawn + 1,
     totalUltDraftsClaimed: state.totalUltDraftsClaimed + 1,
@@ -1010,184 +1415,339 @@ export function claimUltDraftChoice(
 }
 
 // ============================================================================
-// Phase 1 Scouting Blitz (3-Question OVR / Single-Stat Comparison Quiz, 0 Cooldown)
+// Direction 1 D3-A Scouting Blitz: 3-Tier Progressive Clue Identification + Soft PR
+// (F7: ZERO rarity labels anywhere in prompt or options!)
 // ============================================================================
 
-export type BlitzMetric = "ovr" | StatKey;
+export type BlitzTier = "gold" | "master" | "free_practice";
+export type BlitzHonorGrade = "gold" | "silver" | "bronze";
+
+/** Strictly omits `rarity` at the type level so options can never spoil or leak card rarity (F7). */
+export interface ScoutingBlitzOption {
+  cardId: string;
+  handle: string;
+  country: string;
+  region: Region;
+  primaryRole: Role;
+  era: Era;
+}
+
+export interface ScoutingBlitzClues {
+  /** Clue 1 (0.0s): Era, Region, Role/SubRole & 1-2 signature heroes */
+  tier1: {
+    era: Era;
+    region: Region;
+    primaryRole: Role;
+    subRole: string;
+    signatureHeroes: string[];
+  };
+  /** Clue 2 (+2.5s): Team identity, season & core honors */
+  tier2: {
+    teamCode: string;
+    teamName: string;
+    teamColors: [string, string];
+    seasonLabel: string;
+    honors: string[];
+  };
+  /** Clue 3 (+5.0s): 6-axis radar silhouette + redacted scout note (handle/realName scrubbed) */
+  tier3: {
+    stats: StatsTuple;
+    redactedScoutNote: string;
+  };
+}
 
 export interface ScoutingBlitzQuestion {
-  index: 0 | 1 | 2;
-  metric: BlitzMetric;
-  cardA: PlayerCard;
-  cardB: PlayerCard;
-  valueA: number;
-  valueB: number;
-  correctChoice: "A" | "B";
+  index: number;
+  targetCardId: string;
+  targetHandle: string;
+  targetCountry: string;
+  targetEra: Era;
+  targetTeamCode: string;
+  clues: ScoutingBlitzClues;
+  options: [
+    ScoutingBlitzOption,
+    ScoutingBlitzOption,
+    ScoutingBlitzOption,
+    ScoutingBlitzOption,
+  ];
+  correctOptionIndex: 0 | 1 | 2 | 3;
+  /** Unredacted post-answer scout note shown for 1s after answering (with 1-click wishlist). */
+  scoutNote: string;
 }
 
 export interface ScoutingBlitzSession {
-  questions: [
-    ScoutingBlitzQuestion,
-    ScoutingBlitzQuestion,
-    ScoutingBlitzQuestion,
-  ];
+  tier: BlitzTier;
+  roundNumber: number;
+  questions: ScoutingBlitzQuestion[];
+  minReadLockMs: number;
   createdAt: number;
 }
 
+export interface ScoutingBlitzAnswerInput {
+  chosenIndex: 0 | 1 | 2 | 3;
+  /** Highest clue tier revealed when answered (1 = 0s snipe, 2 = +2.5s, 3 = +5.0s). */
+  revealedTier: 1 | 2 | 3;
+}
+
 export interface ScoutingBlitzReward {
-  correctCount: 0 | 1 | 2 | 3;
+  tier: BlitzTier;
+  totalQuestions: number;
+  correctCount: number;
+  firstClueSnipes: number;
+  honorGrade: BlitzHonorGrade;
+  /** Indirect steady supply independent of accuracy (protects intrinsic curiosity, Deci et al. 1999). */
   corePacksEarned: number;
   ultChargeEarned: number;
+  /** Active Supply Station CDR earned (-3m gold / -2m master / 0 free practice). */
+  supplyCdrMs: number;
+  /** Base dust (free practice) + symbolic informational competency dust. */
   dustEarned: number;
 }
 
-function getCardMetricValue(card: PlayerCard, metric: BlitzMetric): number {
-  if (metric === "ovr") return card.ovr;
-  const idx = STAT_KEYS.indexOf(metric);
-  return card.stats[idx]!;
+/** Hodos (1961) Soft Progressive Ratio tier schedule per session. */
+export function getBlitzTier(sessionRoundsCompleted: number): BlitzTier {
+  const n = Math.max(0, Math.floor(sessionRoundsCompleted));
+  if (n < BLITZ_GOLD_MAX_ROUNDS) return "gold";
+  if (n < BLITZ_MASTER_MAX_ROUNDS) return "master";
+  return "free_practice";
 }
 
-const BLITZ_METRICS: readonly BlitzMetric[] = ["ovr", ...STAT_KEYS];
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildRedactedScoutNote(card: PlayerCard): string {
+  const raw =
+    card.scoutNote && card.scoutNote.trim().length > 0
+      ? card.scoutNote.trim()
+      : `活跃于 ${card.era} ${card.seasonLabel} 的 ${card.subRole} 选手，以 ${card.signatureHeroes.slice(0, 2).join(" / ")} 见长。`;
+
+  let redacted = raw;
+  const tokensToScrub = [card.handle, card.realName]
+    .filter((t): t is string => typeof t === "string" && t.trim().length >= 2)
+    .sort((a, b) => b.length - a.length);
+
+  for (const token of tokensToScrub) {
+    redacted = redacted.replace(
+      new RegExp(escapeRegExp(token.trim()), "gi"),
+      "「该选手」",
+    );
+  }
+  return redacted;
+}
+
+function toBlitzOption(card: PlayerCard): ScoutingBlitzOption {
+  return {
+    cardId: card.id,
+    handle: card.handle,
+    country: card.country,
+    region: card.region,
+    primaryRole: card.primaryRole,
+    era: card.era,
+  };
+}
 
 /**
- * Generate a 3-question Phase 1 Scouting Blitz (OVR / single-stat duel).
- * Guarantees valueA !== valueB for every question so answers are always unambiguous.
+ * Generate a Direction 1 D3-A progressive 3-clue Scouting Blitz session:
+ * - Gold tier (rounds 1..3): 3 questions, moderate distractors
+ * - Master tier (rounds 4..6): 4 questions, closer era+role distractors
+ * - Free Practice (round 7+): 3 questions, graceful natural breakpoint
+ * - Strictly 0 rarity metadata exposed in prompt or options (F7).
  */
 export function generateScoutingBlitz(
   catalog: CatalogIndex,
   rng: Rng = defaultRng,
   now: number = Date.now(),
+  sessionRoundsCompleted: number = 0,
 ): ScoutingBlitzSession {
-  if (catalog.cards.length < 2) {
-    throw new Error("Catalog needs at least 2 cards to generate Scouting Blitz");
+  if (catalog.cards.length < 4) {
+    throw new Error("Catalog needs at least 4 cards to generate Scouting Blitz");
   }
 
-  const questions: ScoutingBlitzQuestion[] = [];
-  const usedPairKeys = new Set<string>();
+  const tier = getBlitzTier(sessionRoundsCompleted);
+  const questionCount = tier === "master" ? 4 : 3;
 
-  for (let qIdx = 0 as 0 | 1 | 2; qIdx < 3; qIdx = (qIdx + 1) as 0 | 1 | 2) {
-    // Question 0 defaults to OVR for immediate zero-barrier readability; Q1-Q2 mix OVR/6-stats
-    const metric: BlitzMetric =
-      qIdx === 0 ? "ovr" : rngPick(rng, BLITZ_METRICS);
+  // Prefer cards with rich curated notes/honors when available, while still sampling broadly
+  const uniquePlayerTargets: PlayerCard[] = [];
+  const seenTargetPlayers = new Set<string>();
+  const shuffledPool = rngShuffle(rng, [...catalog.cards]);
+  // Prioritize cards with scoutNote or honors first, then fill with rest
+  shuffledPool.sort((a, b) => {
+    const scoreA = (a.scoutNote ? 2 : 0) + (a.honors?.length ? 1 : 0);
+    const scoreB = (b.scoutNote ? 2 : 0) + (b.honors?.length ? 1 : 0);
+    return scoreB - scoreA;
+  });
 
-    let bestPair: [PlayerCard, PlayerCard, number, number] | null = null;
+  // Shuffle within top tier to keep sessions fresh
+  const richCount = Math.min(shuffledPool.length, Math.max(24, Math.floor(shuffledPool.length * 0.45)));
+  const candidates = rngShuffle(rng, shuffledPool.slice(0, richCount)).concat(
+    shuffledPool.slice(richCount),
+  );
 
-    // Try up to 40 random pairs preferring close, engaging matchups (diff 2..16)
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const cardA = rngPick(rng, catalog.cards);
-      const cardB = rngPick(rng, catalog.cards);
-      if (cardA.id === cardB.id || cardA.playerId === cardB.playerId) continue;
-
-      const pairKey =
-        cardA.id < cardB.id
-          ? `${cardA.id}|${cardB.id}|${metric}`
-          : `${cardB.id}|${cardA.id}|${metric}`;
-      if (usedPairKeys.has(pairKey)) continue;
-
-      const valA = getCardMetricValue(cardA, metric);
-      const valB = getCardMetricValue(cardB, metric);
-      if (valA === valB) continue;
-
-      const diff = Math.abs(valA - valB);
-      if (diff >= 2 && diff <= 16) {
-        bestPair = [cardA, cardB, valA, valB];
-        usedPairKeys.add(pairKey);
-        break;
-      }
-      if (!bestPair) {
-        bestPair = [cardA, cardB, valA, valB];
-      }
-    }
-
-    // Deterministic fallback scan if random sampling didn't find a distinct pair
-    if (!bestPair) {
-      outer: for (let i = 0; i < catalog.cards.length; i++) {
-        for (let j = i + 1; j < catalog.cards.length; j++) {
-          const a = catalog.cards[i]!;
-          const b = catalog.cards[j]!;
-          const valA = getCardMetricValue(a, metric);
-          const valB = getCardMetricValue(b, metric);
-          if (valA !== valB) {
-            bestPair = [a, b, valA, valB];
-            break outer;
-          }
-        }
-      }
-    }
-
-    if (!bestPair) {
-      throw new Error(
-        `Could not find two cards with distinct "${metric}" values for Scouting Blitz`,
-      );
-    }
-
-    const [cardA, cardB, valueA, valueB] = bestPair;
-    questions.push({
-      index: qIdx,
-      metric,
-      cardA,
-      cardB,
-      valueA,
-      valueB,
-      correctChoice: valueA > valueB ? "A" : "B",
-    });
+  for (const card of candidates) {
+    if (seenTargetPlayers.has(card.playerId)) continue;
+    seenTargetPlayers.add(card.playerId);
+    uniquePlayerTargets.push(card);
+    if (uniquePlayerTargets.length >= questionCount) break;
   }
+
+  const questions: ScoutingBlitzQuestion[] = uniquePlayerTargets.map(
+    (target, qIdx) => {
+      // Pick 3 distinct-player distractors calibrated to tier difficulty
+      const others = catalog.cards.filter((c) => c.playerId !== target.playerId);
+      const scored = others.map((c) => {
+        let closeness = 0;
+        if (c.primaryRole === target.primaryRole) closeness += 3;
+        if (c.era === target.era) closeness += 2;
+        if (c.region === target.region) closeness += 2;
+        return { card: c, closeness };
+      });
+      const shuffledOthers = rngShuffle(rng, scored);
+      if (tier === "master") {
+        shuffledOthers.sort((a, b) => b.closeness - a.closeness);
+      } else {
+        // Gold & Free Practice: prefer same role or era without making all 4 identical clones
+        shuffledOthers.sort(
+          (a, b) =>
+            Math.abs(b.closeness - 3) - Math.abs(a.closeness - 3) < 0 ? 1 : -1,
+        );
+      }
+
+      const distractors: PlayerCard[] = [];
+      const usedPids = new Set<string>([target.playerId]);
+      for (const item of shuffledOthers) {
+        if (usedPids.has(item.card.playerId)) continue;
+        usedPids.add(item.card.playerId);
+        distractors.push(item.card);
+        if (distractors.length === 3) break;
+      }
+
+      const rawOptions = rngShuffle(rng, [target, ...distractors]);
+      const correctIdx = rawOptions.findIndex(
+        (c) => c.id === target.id,
+      ) as 0 | 1 | 2 | 3;
+
+      const fullNote =
+        target.scoutNote && target.scoutNote.trim().length > 0
+          ? target.scoutNote.trim()
+          : `${target.handle}（${target.era} ${target.seasonLabel} · ${target.teamName}）${target.subRole}，招牌英雄 ${target.signatureHeroes.join(" / ")}。`;
+
+      return {
+        index: qIdx,
+        targetCardId: target.id,
+        targetHandle: target.handle,
+        targetCountry: target.country,
+        targetEra: target.era,
+        targetTeamCode: target.teamCode,
+        clues: {
+          tier1: {
+            era: target.era,
+            region: target.region,
+            primaryRole: target.primaryRole,
+            subRole: target.subRole,
+            signatureHeroes: target.signatureHeroes.slice(0, 2),
+          },
+          tier2: {
+            teamCode: target.teamCode,
+            teamName: target.teamName,
+            teamColors: [target.teamColors[0], target.teamColors[1]],
+            seasonLabel: target.seasonLabel,
+            honors: target.honors ? target.honors.slice(0, 2) : [],
+          },
+          tier3: {
+            stats: [...target.stats] as StatsTuple,
+            redactedScoutNote: buildRedactedScoutNote(target),
+          },
+        },
+        options: [
+          toBlitzOption(rawOptions[0]!),
+          toBlitzOption(rawOptions[1]!),
+          toBlitzOption(rawOptions[2]!),
+          toBlitzOption(rawOptions[3]!),
+        ],
+        correctOptionIndex: correctIdx,
+        scoutNote: fullNote,
+      };
+    },
+  );
 
   return {
-    questions: [questions[0]!, questions[1]!, questions[2]!],
+    tier,
+    roundNumber: Math.max(1, Math.floor(sessionRoundsCompleted) + 1),
+    questions,
+    minReadLockMs: BLITZ_MIN_READ_LOCK_MS,
     createdAt: now,
   };
 }
 
 /**
- * Score a completed 3-question Scouting Blitz:
- * - 0/3 (guaranteed floor): +1 ow-core, +15% ult, +0 dust
- * - 1/3: +1 ow-core, +20% ult, +15 dust
- * - 2/3: +1 ow-core, +28% ult, +25 dust
- * - 3/3 (perfect): +2 ow-core, +35% ult, +40 dust
+ * Score a completed D3-A Scouting Blitz:
+ * - Indirect steady supply depends strictly on Soft PR tier (NOT accuracy -> protects curiosity)
+ * - Accuracy & Tier-1 snipes grant informational honor grade + symbolic competency dust.
  */
 export function scoreScoutingBlitz(
   session: ScoutingBlitzSession,
-  answers: readonly ["A" | "B", "A" | "B", "A" | "B"],
+  answers: readonly ScoutingBlitzAnswerInput[],
 ): ScoutingBlitzReward {
-  let correct = 0;
-  for (let i = 0; i < 3; i++) {
-    if (answers[i] === session.questions[i]!.correctChoice) {
-      correct += 1;
+  const totalQuestions = session.questions.length;
+  let correctCount = 0;
+  let firstClueSnipes = 0;
+
+  for (let i = 0; i < totalQuestions; i++) {
+    const q = session.questions[i]!;
+    const ans = answers[i];
+    if (ans && ans.chosenIndex === q.correctOptionIndex) {
+      correctCount += 1;
+      if (ans.revealedTier === 1) {
+        firstClueSnipes += 1;
+      }
     }
   }
-  const correctCount = correct as 0 | 1 | 2 | 3;
 
-  switch (correctCount) {
-    case 0:
-      return {
-        correctCount,
-        corePacksEarned: 1,
-        ultChargeEarned: 15,
-        dustEarned: 0,
-      };
-    case 1:
-      return {
-        correctCount,
-        corePacksEarned: 1,
-        ultChargeEarned: 20,
-        dustEarned: 15,
-      };
-    case 2:
-      return {
-        correctCount,
-        corePacksEarned: 1,
-        ultChargeEarned: 28,
-        dustEarned: 25,
-      };
-    case 3:
-      return {
-        correctCount,
-        corePacksEarned: 2,
-        ultChargeEarned: 35,
-        dustEarned: 40,
-      };
+  let honorGrade: BlitzHonorGrade = "bronze";
+  if (correctCount === totalQuestions) {
+    honorGrade = "gold";
+  } else if (correctCount >= totalQuestions - 1) {
+    honorGrade = "silver";
   }
+
+  // Indirect steady supply (Soft PR 3 tiers)
+  let corePacksEarned = 0;
+  let ultChargeEarned = 10;
+  let supplyCdrMs = 0;
+  let baseDust = 0;
+
+  if (session.tier === "gold") {
+    corePacksEarned = 1;
+    ultChargeEarned = 20;
+    supplyCdrMs = ACTIVE_CDR_BLITZ_GOLD_MS;
+  } else if (session.tier === "master") {
+    corePacksEarned = 1;
+    ultChargeEarned = 15;
+    supplyCdrMs = ACTIVE_CDR_BLITZ_MASTER_MS;
+  } else {
+    // free_practice natural breakpoint: +40 dust + 10% Ult, 0 full packs
+    corePacksEarned = 0;
+    ultChargeEarned = 10;
+    supplyCdrMs = 0;
+    baseDust = 40;
+  }
+
+  // Symbolic informational competency dust (tier-1 snipe +15, all-correct +30)
+  const competencyDust =
+    firstClueSnipes * 15 + (correctCount === totalQuestions ? 30 : 0);
+
+  return {
+    tier: session.tier,
+    totalQuestions,
+    correctCount,
+    firstClueSnipes,
+    honorGrade,
+    corePacksEarned,
+    ultChargeEarned,
+    supplyCdrMs,
+    dustEarned: baseDust + competencyDust,
+  };
 }
 
 export function applyScoutingBlitzReward(
@@ -1195,16 +1755,183 @@ export function applyScoutingBlitzReward(
   reward: ScoutingBlitzReward,
   now: number = Date.now(),
 ): CommittedState {
-  return {
+  const nextInventory = { ...state.inventory };
+  if (reward.corePacksEarned > 0) {
+    nextInventory["ow-core"] =
+      (nextInventory["ow-core"] ?? 0) + reward.corePacksEarned;
+  }
+  const baseNext: CommittedState = {
     ...state,
     updatedAt: now,
     dust: state.dust + reward.dustEarned,
     ultCharge: Math.min(ULT_CHARGE_MAX, state.ultCharge + reward.ultChargeEarned),
     totalBlitzPlayed: state.totalBlitzPlayed + 1,
-    inventory: {
-      ...state.inventory,
-      "ow-core": (state.inventory["ow-core"] ?? 0) + reward.corePacksEarned,
-    },
+    inventory: nextInventory,
+  };
+  if (reward.supplyCdrMs > 0) {
+    return applyActiveSupplyCdr(baseNext, reward.supplyCdrMs, "blitz", now)
+      .nextCommitted;
+  }
+  return baseNext;
+}
+
+// ============================================================================
+// Direction 1 D5-A: Lv.8 Wishlist (up to 3, 0 odds change), Personal Imprints, Lore CDR & Bookmark
+// ============================================================================
+
+/** Toggle a card in the up-to-3 Lv.8 Wishlist (zero drop-rate modification; syncs legacy wishlistCardId). */
+export function toggleWishlistCard(
+  state: Readonly<CommittedState>,
+  cardId: string,
+  catalog: CatalogIndex,
+  now: number = Date.now(),
+): CommittedState {
+  if (!catalog.cardById.has(cardId)) {
+    throw new Error(`Unknown cardId for wishlist: ${cardId}`);
+  }
+  const current = state.wishlistCardIds ?? [];
+  let nextIds: string[];
+  if (current.includes(cardId)) {
+    nextIds = current.filter((id) => id !== cardId);
+  } else {
+    nextIds = [...current, cardId].slice(-MAX_WISHLIST_CARDS);
+  }
+  return {
+    ...state,
+    updatedAt: now,
+    wishlistCardIds: nextIds,
+    wishlistCardId: nextIds[0] ?? null,
+  };
+}
+
+export interface PackRecommendation {
+  packId: string;
+  packName: string;
+  poolSize: number;
+  rarityCountInPool: number;
+  chancePerCardPct: number;
+}
+
+/** Recommend the single best standard pack for hunting a specific card (transparent math, 0 rigged odds). */
+export function recommendBestPackForCard(
+  cardId: string,
+  catalog: CatalogIndex,
+  packDefs: readonly PackDefinition[] = DEFAULT_PACK_DEFINITIONS,
+): PackRecommendation | null {
+  const card = catalog.cardById.get(cardId);
+  if (!card) return null;
+
+  let best: PackRecommendation | null = null;
+  for (const pack of packDefs) {
+    if (pack.poolTier !== "standard") continue;
+    const pool = getPackCardPool(pack, catalog);
+    if (!pool.some((c) => c.id === cardId)) continue;
+    const odds = resolveEffectiveOdds(pack, catalog, packDefs);
+    const rarityRate = odds.effectiveRates[card.rarity];
+    const sameRarityCount = odds.countsByRarity[card.rarity];
+    if (rarityRate <= 0 || sameRarityCount <= 0) continue;
+    const perCardChance =
+      card.rarity === "UR" && odds.urPoolPolicy === "fifty_fifty_standard"
+        ? (rarityRate * 0.5) / sameRarityCount
+        : rarityRate / sameRarityCount;
+    const chancePct = Math.round(perCardChance * 100000) / 1000;
+    if (!best || chancePct > best.chancePerCardPct) {
+      best = {
+        packId: pack.id,
+        packName: pack.name,
+        poolSize: pool.length,
+        rarityCountInPool: sameRarityCount,
+        chancePerCardPct: chancePct,
+      };
+    }
+  }
+  return best;
+}
+
+/** Apply a local post-acquisition personal stamp imprint to an owned card (D5-A / M13). */
+export function stampCardImprint(
+  state: Readonly<CommittedState>,
+  cardId: string,
+  tag: PersonalImprintTag | null,
+  now: number = Date.now(),
+): CommittedState {
+  if ((state.collection[cardId] ?? 0) <= 0) {
+    throw new Error(`Cannot imprint unowned card: ${cardId}`);
+  }
+  const nextImprints = { ...state.cardImprints };
+  if (tag === null) {
+    delete nextImprints[cardId];
+  } else {
+    if (!PERSONAL_IMPRINT_TAGS.includes(tag)) {
+      throw new Error(`Invalid imprint tag: ${String(tag)}`);
+    }
+    nextImprints[cardId] = tag;
+  }
+  return {
+    ...state,
+    updatedAt: now,
+    cardImprints: nextImprints,
+  };
+}
+
+/** Record first full lore read of an owned card; triggers -1 min Active CDR once per card (capped -4m/cycle). */
+export function markCardLoreRead(
+  state: Readonly<CommittedState>,
+  cardId: string,
+  now: number = Date.now(),
+): ActiveCdrResult {
+  if ((state.collection[cardId] ?? 0) <= 0 || state.readLoreCardIds.includes(cardId)) {
+    return { nextCommitted: { ...state }, appliedMs: 0, gainedStacks: 0 };
+  }
+  const withRead: CommittedState = {
+    ...state,
+    updatedAt: now,
+    readLoreCardIds: [...state.readLoreCardIds, cardId],
+  };
+  return applyActiveSupplyCdr(withRead, ACTIVE_CDR_NON_BLITZ_MS, "meta", now);
+}
+
+/** Record newly activated 5v5 Dream Roster chemistry reactions; first trigger per code grants -1 min Active CDR. */
+export function recordNewRosterReactionsCdr(
+  state: Readonly<CommittedState>,
+  reactionCodes: readonly string[],
+  now: number = Date.now(),
+): ActiveCdrResult {
+  const fresh = reactionCodes.filter(
+    (code) => !state.seenRosterReactionCodes.includes(code),
+  );
+  if (fresh.length === 0) {
+    return { nextCommitted: { ...state }, appliedMs: 0, gainedStacks: 0 };
+  }
+  const withSeen: CommittedState = {
+    ...state,
+    updatedAt: now,
+    seenRosterReactionCodes: [...state.seenRosterReactionCodes, ...fresh],
+  };
+  return applyActiveSupplyCdr(
+    withSeen,
+    fresh.length * ACTIVE_CDR_NON_BLITZ_MS,
+    "meta",
+    now,
+  );
+}
+
+/** Pin or clear a single Masicampo-style return bookmark (D5-A / S8). */
+export function setBookmarkedGoal(
+  state: Readonly<CommittedState>,
+  goal: BookmarkedGoal | null,
+  now: number = Date.now(),
+): CommittedState {
+  return {
+    ...state,
+    updatedAt: now,
+    bookmarkedGoal: goal
+      ? {
+          kind: goal.kind,
+          targetId: goal.targetId.slice(0, 80),
+          label: goal.label.slice(0, 48),
+        }
+      : null,
   };
 }
 

@@ -8,6 +8,9 @@
 
   let { onClose }: Props = $props();
 
+  const prefs = $derived(appStore.committed.preferences);
+  const volumePct = $derived(Math.round(prefs.audioVolume * 100));
+
   let exportText = $state("");
   let showFallbackTextarea = $state(false);
   let copyStatus = $state<string | null>(null);
@@ -43,12 +46,12 @@
     URL.revokeObjectURL(url);
   }
 
-  function handleImportSubmit(): void {
+  async function handleImportSubmit(): Promise<void> {
     if (!importText.trim()) {
       importResult = { ok: false, summary: "请先粘贴存档 JSON 或选择本地 .json 文件。" };
       return;
     }
-    importResult = appStore.importSaveJson(importText);
+    importResult = await appStore.importSaveJson(importText);
   }
 
   function handleFileChange(e: Event): void {
@@ -56,9 +59,9 @@
     const file = input.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       importText = typeof reader.result === "string" ? reader.result : "";
-      importResult = appStore.importSaveJson(importText);
+      importResult = await appStore.importSaveJson(importText);
     };
     reader.readAsText(file);
   }
@@ -66,29 +69,141 @@
 
 <ModalShell
   titleId="save-modal-title"
-  title="本地存档导出、导入与重置"
-  subtitle="仅保存你的游戏进度（卡包/图鉴/梦之队），不包含任何遥测会话 ID"
+  title="偏好设置、音频控制与本地存档"
+  subtitle="音量与节奏偏好 100% 仅存本地 localStorage，绝不上报任何遥测或指纹"
   {onClose}
 >
   <div class="flex flex-col gap-4">
-    <!-- Export -->
+    <!-- 0. Audio, Pacing & Vestibular Accessibility Preferences (Dir2 V4-A + Dir3 A-F7) -->
+    <div class="rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3.5">
+      <h3 class="text-sm font-bold text-[#181B20]">0. 声学音量与仪式节拍偏好</h3>
+
+      <!-- Power-law master volume slider (NEVER sent to telemetry!) -->
+      <div class="mt-2.5 flex flex-col gap-1.5 rounded-lg bg-[#FFFFFF] p-3">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <label for="audio-volume-slider" class="font-bold text-[#181B20]">
+            程序化合成器主音量（幂律平滑曲线）
+          </label>
+          <span class="font-mono-num font-extrabold text-[#B84400]">
+            {prefs.audioMuted ? "已静音" : `${volumePct}%`}
+          </span>
+        </div>
+        <input
+          id="audio-volume-slider"
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          value={volumePct}
+          oninput={(e) => appStore.setAudioVolume(Number(e.currentTarget.value) / 100)}
+          class="w-full accent-[#B84400]"
+        />
+        <p class="text-[11px] text-[#555C66]">
+          纯浏览器原生 Web Audio 合成（0 音频外链），具体音量数值绝不进入遥测载荷。
+        </p>
+      </div>
+
+      <!-- Toggle Switches -->
+      <div class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
+          <div>
+            <p class="font-bold text-[#181B20]">SSR/UR 电竞慢推揭晓</p>
+            <p class="text-[11px] text-[#555C66]">品味 800ms 三阶（任意点击可 0ms 跳过）</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.slowRollEnabled}
+            onclick={() => appStore.toggleSlowRoll()}
+            class={`hit-target shrink-0 rounded-full px-3 py-1 font-mono-num text-[11px] font-bold ${
+              prefs.slowRollEnabled ? "bg-[#181B20] text-[#F5F2EB]" : "bg-[#EAE5DA] text-[#474D57]"
+            }`}
+          >
+            {prefs.slowRollEnabled ? "开启" : "关闭"}
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
+          <div>
+            <p class="font-bold text-[#181B20]">极速智能悬念保护</p>
+            <p class="text-[11px] text-[#555C66]">极速态遇新 SSR/UR 保留 480ms 二阶</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.smartSuspenseProtect}
+            onclick={() => appStore.toggleSmartSuspense()}
+            class={`hit-target shrink-0 rounded-full px-3 py-1 font-mono-num text-[11px] font-bold ${
+              prefs.smartSuspenseProtect ? "bg-[#181B20] text-[#F5F2EB]" : "bg-[#EAE5DA] text-[#474D57]"
+            }`}
+          >
+            {prefs.smartSuspenseProtect ? "开启" : "关闭"}
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
+          <div>
+            <p class="font-bold text-[#181B20]">移动端陀螺仪微倾（可选）</p>
+            <p class="text-[11px] text-[#555C66]">默认关闭，仅在此显式授权（±6° 前庭安全）</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.gyroTiltEnabled}
+            onclick={() => void appStore.toggleGyroTilt()}
+            class={`hit-target shrink-0 rounded-full px-3 py-1 font-mono-num text-[11px] font-bold ${
+              prefs.gyroTiltEnabled ? "bg-[#181B20] text-[#F5F2EB]" : "bg-[#EAE5DA] text-[#474D57]"
+            }`}
+          >
+            {prefs.gyroTiltEnabled ? "开启" : "关闭"}
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
+          <div>
+            <p class="font-bold text-[#181B20]">减动效模式（去位移留显影）</p>
+            <p class="text-[11px] text-[#555C66]">禁用 3D 翻面/缩放，保留纯透明度高光</p>
+          </div>
+          <button
+            type="button"
+            onclick={() =>
+              appStore.setReducedMotionOverride(
+                prefs.reducedMotionOverride === null
+                  ? true
+                  : prefs.reducedMotionOverride === true
+                    ? false
+                    : null,
+              )}
+            class="hit-target shrink-0 rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-2.5 py-1 font-mono-num text-[11px] font-bold text-[#181B20]"
+          >
+            {prefs.reducedMotionOverride === null
+              ? "跟随系统"
+              : prefs.reducedMotionOverride
+                ? "强制减动效"
+                : "标准动效"}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1. Export -->
     <div class="rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3.5">
       <h3 class="text-sm font-bold text-[#181B20]">1. 导出当前进度</h3>
       <p class="mt-0.5 text-xs text-[#474D57]">
-        当前 Lv.{appStore.committed.level} · 已开 {appStore.committed.totalPacksOpened} 包 · 已收录 {Object.values(appStore.committed.collection).filter((n) => n > 0).length} 张卡。
+        当前 Lv.{appStore.committed.level} · 已开 {appStore.committed.totalPacksOpened} 包 · 已收录 {Object.values(appStore.committed.collection).filter((n) => n > 0).length} 张卡 · 已封册 {Object.keys(appStore.committed.sealedFolioIds).length} 册。
       </p>
       <div class="mt-2.5 flex flex-wrap gap-2">
         <button
           type="button"
           onclick={() => void handleCopySave()}
-          class="rounded-lg bg-[#181B20] px-3.5 py-2 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
+          class="hit-target rounded-lg bg-[#181B20] px-3.5 py-2 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
         >
           复制存档 JSON
         </button>
         <button
           type="button"
           onclick={handleDownloadSave}
-          class="rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#181B20] hover:bg-[#EAE5DA]"
+          class="hit-target rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#181B20] hover:bg-[#EAE5DA]"
         >
           下载 .json 文件
         </button>
@@ -98,7 +213,7 @@
             exportText = appStore.exportSaveJson();
             showFallbackTextarea = !showFallbackTextarea;
           }}
-          class="rounded-lg border border-[#181B20]/16 bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#474D57] hover:bg-[#EAE5DA]"
+          class="hit-target rounded-lg border border-[#181B20]/16 bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#474D57] hover:bg-[#EAE5DA]"
         >
           {showFallbackTextarea ? "收起明文" : "展开只读明文"}
         </button>
@@ -123,7 +238,7 @@
       {/if}
     </div>
 
-    <!-- Import (Valibot sanitizeSave protected) -->
+    <!-- 2. Import -->
     <div class="rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3.5">
       <h3 class="text-sm font-bold text-[#181B20]">2. 导入历史存档（Valibot 安全清洗）</h3>
       <p class="mt-0.5 text-xs text-[#474D57]">
@@ -131,7 +246,7 @@
       </p>
 
       <div class="mt-2.5 flex flex-wrap items-center gap-2">
-        <label class="cursor-pointer rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#181B20] hover:bg-[#EAE5DA]">
+        <label class="hit-target inline-flex cursor-pointer items-center rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#181B20] hover:bg-[#EAE5DA]">
           选择本地 .json 文件
           <input type="file" accept=".json,application/json" onchange={handleFileChange} class="sr-only" />
         </label>
@@ -152,7 +267,7 @@
         <button
           type="button"
           onclick={handleImportSubmit}
-          class="rounded-lg bg-[#B84400] px-4 py-2 text-xs font-bold text-[#FFFFFF] hover:bg-[#993800]"
+          class="hit-target rounded-lg bg-[#B84400] px-4 py-2 text-xs font-bold text-[#FFFFFF] hover:bg-[#993800]"
         >
           校验并导入
         </button>
@@ -167,18 +282,18 @@
       </div>
     </div>
 
-    <!-- Reset -->
+    <!-- 3. Reset -->
     <div class="rounded-xl border border-[#BE123C]/25 bg-[#FFF1F2]/70 p-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 class="text-sm font-bold text-[#BE123C]">3. 重置本地存档</h3>
-          <p class="text-xs text-[#474D57]">清空本地收藏与等级，恢复为初始 6 包（不影响已发送的匿名统计）。</p>
+          <p class="text-xs text-[#474D57]">清空本地收藏与等级，恢复为初始 6 包与默认 80% 音量。</p>
         </div>
         {#if !confirmReset}
           <button
             type="button"
             onclick={() => (confirmReset = true)}
-            class="rounded-lg border border-[#BE123C]/40 bg-[#FFFFFF] px-3 py-1.5 text-xs font-bold text-[#BE123C] hover:bg-[#FFF1F2]"
+            class="hit-target rounded-lg border border-[#BE123C]/40 bg-[#FFFFFF] px-3 py-1.5 text-xs font-bold text-[#BE123C] hover:bg-[#FFF1F2]"
           >
             重置进度
           </button>
@@ -190,14 +305,14 @@
                 appStore.resetLocalSave();
                 confirmReset = false;
               }}
-              class="rounded-lg bg-[#BE123C] px-3 py-1.5 text-xs font-bold text-[#FFFFFF]"
+              class="hit-target rounded-lg bg-[#BE123C] px-3 py-1.5 text-xs font-bold text-[#FFFFFF]"
             >
               确认清空
             </button>
             <button
               type="button"
               onclick={() => (confirmReset = false)}
-              class="rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#181B20]"
+              class="hit-target rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#181B20]"
             >
               取消
             </button>

@@ -14,6 +14,9 @@ import {
 
 /** Dual-track pity thresholds counted strictly by cards_drawn. */
 export const SR_HARD_PITY = 25;
+export const SSR_MIDPOINT_RELAY_PITY = 25;
+export const SSR_MIDPOINT_RELAY_DUST = 30;
+export const POST_SSR_RESET_RELAY_PACKS = 3;
 export const SSR_SOFT_PITY_START = 35;
 export const SSR_SOFT_PITY_STEP = 0.025; // +2.5% per card starting on card 35
 export const SSR_HARD_PITY = 50;
@@ -42,6 +45,7 @@ export function createInitialPityState(): PityState {
     maxStandardNoSrStreak: 0,
     maxStandardLuckStreak: 0,
     firstSsrResetPack: null,
+    packsSinceSsrReset: null,
   };
 }
 
@@ -286,8 +290,12 @@ export function advancePityCounters(
   }
 
   let firstSsrResetPack = pity.firstSsrResetPack;
-  if (pityEligible.ssr && isSsrPlus && firstSsrResetPack === null) {
-    firstSsrResetPack = currentPackNumber;
+  let packsSinceSsrReset = pity.packsSinceSsrReset;
+  if (pityEligible.ssr && isSsrPlus) {
+    if (firstSsrResetPack === null) {
+      firstSsrResetPack = currentPackNumber;
+    }
+    packsSinceSsrReset = 0;
   }
 
   return {
@@ -299,12 +307,54 @@ export function advancePityCounters(
     maxStandardNoSrStreak,
     maxStandardLuckStreak,
     firstSsrResetPack,
+    packsSinceSsrReset,
+  };
+}
+
+export interface LiveSoftPityRates {
+  ssrSoftActive: boolean;
+  urSoftActive: boolean;
+  ssrHardNext: boolean;
+  urHardNext: boolean;
+  baseSsrRate: number;
+  liveSsrRate: number;
+  baseUrRate: number;
+  liveUrRate: number;
+  nextSlotProbs: Record<Rarity, number>;
+}
+
+/**
+ * Compute transparent live per-card SSR/UR probabilities incorporating current soft/hard pity.
+ * Bridges the Description-Experience gap (Hertwig et al., 2004/2009); UI MUST hide from HUD in Exp 2 A_opaque.
+ */
+export function getLiveSoftPityRates(
+  resolvedOdds: Readonly<ResolvedPackOdds>,
+  pity: Readonly<PityState>,
+): LiveSoftPityRates {
+  const baseProbs = resolvedOdds.effectiveRates;
+  const adjusted = computePityAdjustedSlotProbs(
+    baseProbs,
+    pity,
+    resolvedOdds.pityEligible,
+    "none",
+  );
+  return {
+    ssrSoftActive: adjusted.ssrSoftActive,
+    urSoftActive: adjusted.urSoftActive,
+    ssrHardNext: adjusted.ssrHardActive,
+    urHardNext: adjusted.urHardActive,
+    baseSsrRate: baseProbs.SSR,
+    liveSsrRate: adjusted.probs.SSR,
+    baseUrRate: baseProbs.UR,
+    liveUrRate: adjusted.probs.UR,
+    nextSlotProbs: adjusted.probs,
   };
 }
 
 /**
  * Pick a concrete PlayerCard for a rolled rarity.
- * - UR supports fifty_fifty_standard (50% theme UR / 50% standard full-catalog UR)
+ * - UR supports fifty_fifty_standard (50% theme UR / 50% standard full-catalog UR on normal/soft draws)
+ * - D4-A 150-pull Hard UR Theme Lock: on ur_hard pity, any pool with >= 3 theme URs locks 100% to theme UR
  * - UR applies 70% unowned bias whenever unowned URs exist in the chosen candidate pool
  */
 export function selectCardForRarity(
@@ -314,13 +364,17 @@ export function selectCardForRarity(
   allCatalogUrCards: readonly PlayerCard[],
   ownedCollection: Readonly<Record<string, number>>,
   rng: Rng,
+  isUrHardPity = false,
 ): { card: PlayerCard; fromFiftyFiftyStandard: boolean } {
   if (rarity === "UR") {
     const themeUrs = packPoolByRarity.UR;
     let candidateUrs = themeUrs;
     let fromFiftyFiftyStandard = false;
 
+    const themeLockedOnHardPity = isUrHardPity && themeUrs.length >= 3;
+
     if (
+      !themeLockedOnHardPity &&
       resolvedOdds.urPoolPolicy === "fifty_fifty_standard" &&
       allCatalogUrCards.length > 0
     ) {
@@ -426,6 +480,7 @@ export function rollSingleCardWithPity(params: {
     allCatalogUrCards,
     ownedCollection,
     rng,
+    triggeredPity === "ur_hard",
   );
 
   const nextPity = advancePityCounters(
@@ -436,8 +491,11 @@ export function rollSingleCardWithPity(params: {
     currentPackNumber,
   );
 
-  // Honest positive presentation flag only — never alters real odds!
+  // F6 / Ely et al. (2015): Hard-pity P=1 draws MUST NEVER trigger 18% overload reversal!
+  const isHardPityCertainty =
+    triggeredPity === "ssr_hard" || triggeredPity === "ur_hard";
   const overloadReversal =
+    !isHardPityCertainty &&
     (rolledRarity === "SSR" || rolledRarity === "UR") &&
     rng.next() < OVERLOAD_REVERSAL_RATE;
 

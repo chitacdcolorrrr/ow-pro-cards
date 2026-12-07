@@ -41,8 +41,23 @@ export type CardEdition = (typeof CARD_EDITIONS)[number];
 export const RATING_SOURCES = ["algorithmic", "curated"] as const;
 export type RatingSource = (typeof RATING_SOURCES)[number];
 
-export const PITY_DISPLAY_MODES = ["opaque", "count_up", "countdown"] as const;
+export const PITY_DISPLAY_MODES = [
+  "opaque",
+  "count_up",
+  "countdown",
+  "dynamic_small_area",
+] as const;
 export type PityDisplayMode = (typeof PITY_DISPLAY_MODES)[number];
+
+export const PERSONAL_IMPRINT_TAGS = [
+  "爷青回",
+  "操作怪",
+  "逆风救主",
+  "意难平",
+  "本命选手",
+  "王朝基石",
+] as const;
+export type PersonalImprintTag = (typeof PERSONAL_IMPRINT_TAGS)[number];
 
 export const MICRO_LOOP_TYPES = [
   "ult_draft",
@@ -52,6 +67,10 @@ export const MICRO_LOOP_TYPES = [
   "ur_recast",
   "bounty_claim",
   "roster_slot",
+  "folio_seal",
+  "imprint_stamp",
+  "rested_harvest_claim",
+  "supply_pin",
 ] as const;
 export type MicroLoopType = (typeof MICRO_LOOP_TYPES)[number];
 
@@ -198,6 +217,8 @@ export interface PityState {
   maxStandardNoSrStreak: number;
   maxStandardLuckStreak: number;
   firstSsrResetPack: number | null;
+  /** Number of packs opened since the most recent SSR+ reset (0..3 triggers cross-track relay HUD). */
+  packsSinceSsrReset: number | null;
 }
 
 export type TriggeredPityKind =
@@ -222,6 +243,8 @@ export interface DrawnCardRecord {
   overloadReversal: boolean;
   fromFiftyFiftyStandard: boolean;
   triggeredPity: TriggeredPityKind;
+  /** Exact per-card rarity probabilities used for this draw (pity + starter inclusive) for exact Z-score. */
+  usedProbabilities: Record<Rarity, number>;
 }
 
 export interface PendingRevealBatch {
@@ -235,6 +258,11 @@ export interface PendingRevealBatch {
   maxRarity: Rarity;
   newCount: number;
   dupCount: number;
+  /** True when every card in the batch is a duplicate N/R card (triggers silent matte ledger collapse M06). */
+  isAllDuplicateLowRarity: boolean;
+  /** True when card draws crossed the 25-pull SSR midpoint relay node (+30 deterministic dust). */
+  ssrMidpointRelayHit: boolean;
+  relayDustGranted: number;
   totalDeltaXp: number;
   totalDeltaDust: number;
   totalDeltaPrisms: number;
@@ -248,13 +276,28 @@ export interface PendingRevealBatch {
   createdAt: number;
 }
 
+export interface UltDraftState {
+  cardIds: [string, string, string];
+  createdAt: number;
+}
+
 export interface SupplyStationState {
   stacks: number;
   lastAccrualAt: number;
   shelfPackIds: string[];
   pickedIndices: number[];
+  /** Free 1-slot Keep-One-Door-Open pin (preserved across shelf refresh without freezing other 5 slots). */
+  pinnedSlotIndex: number | null;
   extraPickPurchased: boolean;
   roundsClaimed: number;
+  /** Non-blitz Active CDR applied during the current 15-min cycle (capped at 4 min). */
+  nonBlitzCdrUsedInCycleMs: number;
+  /** Half-pack ticks (45 min each) accrued in the Rested Harvest overflow pool after active stacks are full. */
+  restedTicks: number;
+  /** Selectable rested single-pack vouchers (1 per 90 min, cap 16 base / 32 at Lv.10). */
+  restedPacks: number;
+  /** Anchor timestamp for rested overflow accrual. */
+  lastRestedAccrualAt: number;
 }
 
 export type DreamRosterFormat = "5v5" | "6v6";
@@ -266,10 +309,44 @@ export interface DreamRosterState {
   rosterName: string;
 }
 
+export interface BookmarkedGoal {
+  kind: "folio" | "card" | "pack";
+  targetId: string;
+  label: string;
+}
+
+export type MicroFolioKind = "all_same" | "all_different";
+
+export interface MicroFolio {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind: MicroFolioKind;
+  era?: Era;
+  region?: Region;
+  accentColor: string;
+  cardIds: string[];
+  slotLabels: string[];
+  curatorEssay: string;
+}
+
+export interface FoliosPayloadV1 {
+  schemaVersion: 1;
+  generatedAt: string;
+  license: string;
+  folios: MicroFolio[];
+}
+
 export interface SavePreferences {
   audioMuted: boolean;
+  /** Local volume preference [0, 1] (default 0.80, NEVER sent in telemetry headers/payloads). */
+  audioVolume: number;
   fastMode: boolean;
   smartSuspenseProtect: boolean;
+  /** Enables 800ms 3-stage esports slow-roll for SSR/UR in savor mode (instant skip always supported). */
+  slowRollEnabled: boolean;
+  /** Opt-in mobile gyroscope tilt inside Settings only (never auto-prompts on climax). */
+  gyroTiltEnabled: boolean;
   reducedMotionOverride: boolean | null;
   telemetryEnabled: boolean;
 }
@@ -293,12 +370,27 @@ export interface CommittedState {
   inventory: Record<string, number>;
   collection: Record<string, number>;
   favorites: string[];
+  /** Legacy primary wishlist pointer synced with wishlistCardIds[0] ?? null. */
   wishlistCardId: string | null;
+  /** Up to 3 Lv.8 Wishlist target cards (zero drop-rate modification; highlights optimal packs). */
+  wishlistCardIds: string[];
   pity: PityState;
   supply: SupplyStationState;
   roster: DreamRosterState;
   trophies: Record<string, number>;
   pendingRevealBatch: PendingRevealBatch | null;
+  /** Persisted 3-pick-1 Ult Draft pool (F4 anti-reroll guard). */
+  pendingUltDraft: UltDraftState | null;
+  /** Local post-acquisition personal stamp imprints per cardId (D5-A / M13). */
+  cardImprints: Record<string, PersonalImprintTag>;
+  /** Card IDs whose full scout lore was read (first read grants -1 min Active CDR, deduplicated). */
+  readLoreCardIds: string[];
+  /** Dream roster chemistry reaction codes previously triggered (first trigger grants -1 min Active CDR). */
+  seenRosterReactionCodes: string[];
+  /** Completed Micro-Folios sealed with a wax stamp (id -> timestamp, 0 currency reward). */
+  sealedFolioIds: Record<string, number>;
+  /** Single low-cost Masicampo-style return bookmark pinned by player. */
+  bookmarkedGoal: BookmarkedGoal | null;
   preferences: SavePreferences;
   labOverride: boolean;
   debriefUnlockedNotified: boolean;
@@ -354,7 +446,11 @@ export type RevealAction =
   | "skip_all"
   | "summary_continue"
   | "summary_exit";
-export type PacingControl = "audio_mute" | "turbo_mode";
+export type PacingControl =
+  | "audio_mute"
+  | "turbo_mode"
+  | "smart_suspense"
+  | "slow_roll";
 export type InspectModalId =
   | "rates"
   | "privacy_inspector"
@@ -383,6 +479,11 @@ export type TelemetryEvent =
       tear_ms: number;
       anticipation_ms: number;
       inter_pull_ms: number | null;
+      /** Pure decision latency from exiting prior SUMMARY/IDLE to starting the next tear (F5). */
+      decision_inter_pull_ms?: number | null;
+      /** Time spent inspecting the climax card in CLIMAX_HOLD before advancing to SUMMARY (F5). */
+      climax_hold_ms?: number;
+      all_dup_low?: boolean;
       max_rarity: Rarity;
       new_n: number;
       dup_n: number;

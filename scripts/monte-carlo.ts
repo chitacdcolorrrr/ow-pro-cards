@@ -216,7 +216,8 @@ function run(): void {
   let unlucky12Hits = 0;
   let unlucky18Hits = 0;
   let unlucky24Hits = 0;
-  let ssrUrDrops = 0;
+  let nonHardSsrUrDrops = 0;
+  let hardPitySsrUrDrops = 0;
   let overloadReversals = 0;
 
   for (let p = 1; p <= PACKS_TO_SIMULATE; p++) {
@@ -253,8 +254,14 @@ function run(): void {
       if (roll.nextPity.standardNoSrStreak === 18) unlucky18Hits += 1;
       if (roll.nextPity.standardNoSrStreak === 24) unlucky24Hits += 1;
 
-      if (r === "SSR" || r === "UR") {
-        ssrUrDrops += 1;
+      if (roll.triggeredPity === "ssr_hard" || roll.triggeredPity === "ur_hard") {
+        hardPitySsrUrDrops += 1;
+        assert(
+          !roll.overloadReversal,
+          `[F6 VIOLATION] Overload reversal illegally triggered on hard pity (${roll.triggeredPity})`,
+        );
+      } else if (r === "SSR" || r === "UR") {
+        nonHardSsrUrDrops += 1;
         if (roll.overloadReversal) overloadReversals += 1;
       } else {
         assert(!roll.overloadReversal, `Overload reversal illegally triggered on ${r}`);
@@ -271,13 +278,13 @@ function run(): void {
   assert(unlucky18Hits > 0, "unlucky_18 trophy deadlocked (0 hits)");
   assert(unlucky24Hits > 0, "unlucky_24 trophy deadlocked (0 hits)");
 
-  const reversalZ = zScore(overloadReversals, ssrUrDrops, OVERLOAD_REVERSAL_RATE);
+  const reversalZ = zScore(overloadReversals, nonHardSsrUrDrops, OVERLOAD_REVERSAL_RATE);
   assert(
     Math.abs(reversalZ) <= SIGMA_LIMIT,
-    `Overload reversal rate out of ±3σ: ${(overloadReversals / ssrUrDrops * 100).toFixed(2)}% (z=${reversalZ.toFixed(3)})`,
+    `Overload reversal rate out of ±3σ: ${(overloadReversals / nonHardSsrUrDrops * 100).toFixed(2)}% (z=${reversalZ.toFixed(3)})`,
   );
 
-  console.log("\n[Gate 3] Dual-Track Pity, Unlucky Trophies & Honest Overload Reversal:");
+  console.log("\n[Gate 3] Dual-Track Pity, Unlucky Trophies & F6 Hard-Pity-Safe Overload Reversal:");
   console.log(
     `  Pity-inclusive rates: N=${(pityCounts.N / TOTAL_CARDS * 100).toFixed(3)}% | R=${(pityCounts.R / TOTAL_CARDS * 100).toFixed(3)}% | SR=${(pityCounts.SR / TOTAL_CARDS * 100).toFixed(3)}% | SSR=${(pityCounts.SSR / TOTAL_CARDS * 100).toFixed(3)}% | UR=${(pityCounts.UR / TOTAL_CARDS * 100).toFixed(3)}%`,
   );
@@ -288,7 +295,7 @@ function run(): void {
     `  Unlucky streak reaches (<25, 0 deadlock): 12-streak=${unlucky12Hits} | 18-streak=${unlucky18Hits} | 24-streak=${unlucky24Hits}`,
   );
   console.log(
-    `  Overload reversal (SSR/UR only): ${(overloadReversals / ssrUrDrops * 100).toFixed(3)}% vs 18.000% (z=${reversalZ >= 0 ? "+" : ""}${reversalZ.toFixed(3)}σ)`,
+    `  Overload reversal (non-hard SSR/UR): ${(overloadReversals / nonHardSsrUrDrops * 100).toFixed(3)}% vs 18.000% (z=${reversalZ >= 0 ? "+" : ""}${reversalZ.toFixed(3)}σ) | hard-pity overloads=0/${hardPitySsrUrDrops}`,
   );
 
   // --------------------------------------------------------------------------
@@ -333,7 +340,7 @@ function run(): void {
   }
   assert(capUrCount === 0, `cap_ssr dropped ${capUrCount} UR cards`);
 
-  // Fifty-fifty check on a 3..7 UR pool (CN)
+  // Fifty-fifty check on non-hard-pity UR drops + D4-A 150-pull hard-pity 100% theme lock (CN)
   const ffPack = DEFAULT_PACK_DEFINITIONS.find((p) => p.id === "region-cn")!;
   const ffCatalog =
     resolveEffectiveOdds(ffPack, catalog).urPoolPolicy === "fifty_fifty_standard"
@@ -344,7 +351,33 @@ function run(): void {
   const rngFf = createMulberry32(55555);
   const FF_TRIALS = 2_000;
   let ffStandardCount = 0;
-  for (let i = 0; i < FF_TRIALS; i++) {
+  let ffUrSampled = 0;
+  for (let i = 0; ffUrSampled < FF_TRIALS && i < 200_000; i++) {
+    const roll = rollSingleCardWithPity({
+      pity: { ...createInitialPityState(), urPity: UR_HARD_PITY - 25 },
+      resolvedOdds: ffOdds,
+      packPoolByRarity: ffPoolByRarity,
+      allCatalogUrCards: ffCatalog.cardsByRarity.UR,
+      ownedCollection: {},
+      slotIndex: 2,
+      currentPackNumber: i + 1,
+      rng: rngFf,
+    });
+    if (roll.card.rarity === "UR") {
+      ffUrSampled += 1;
+      if (roll.fromFiftyFiftyStandard) ffStandardCount += 1;
+    }
+  }
+  assert(ffUrSampled === FF_TRIALS, "Insufficient UR samples in fifty_fifty_standard test");
+  const ffZ = zScore(ffStandardCount, FF_TRIALS, 0.5);
+  assert(
+    Math.abs(ffZ) <= SIGMA_LIMIT,
+    `fifty_fifty_standard split out of ±3σ: ${(ffStandardCount / FF_TRIALS * 100).toFixed(2)}% (z=${ffZ.toFixed(3)})`,
+  );
+
+  // D4-A: 150-pull hard UR pity MUST lock 100% to theme UR when theme URs >= 3
+  let hardThemeLockViolations = 0;
+  for (let i = 0; i < 1_000; i++) {
     const roll = rollSingleCardWithPity({
       pity: { ...createInitialPityState(), urPity: UR_HARD_PITY - 1 },
       resolvedOdds: ffOdds,
@@ -355,13 +388,13 @@ function run(): void {
       currentPackNumber: i + 1,
       rng: rngFf,
     });
-    assert(roll.card.rarity === "UR", "Expected hard UR pity in 50/50 test");
-    if (roll.fromFiftyFiftyStandard) ffStandardCount += 1;
+    if (roll.fromFiftyFiftyStandard || roll.card.region !== "CN") {
+      hardThemeLockViolations += 1;
+    }
   }
-  const ffZ = zScore(ffStandardCount, FF_TRIALS, 0.5);
   assert(
-    Math.abs(ffZ) <= SIGMA_LIMIT,
-    `fifty_fifty_standard split out of ±3σ: ${(ffStandardCount / FF_TRIALS * 100).toFixed(2)}% (z=${ffZ.toFixed(3)})`,
+    hardThemeLockViolations === 0,
+    `D4-A 150-pull hard UR theme lock violated ${hardThemeLockViolations}/1000 times`,
   );
 
   // UR 70% unowned bias check (when 50% of catalog URs are already owned)

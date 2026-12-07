@@ -1,14 +1,28 @@
 import * as v from "valibot";
 import { matchesRole, type CatalogIndex } from "./catalog.js";
 import {
+  ACTIVE_CDR_NON_BLITZ_CYCLE_CAP_MS,
+  MAX_WISHLIST_CARDS,
   ROSTER_SLOT_ROLES,
+  SUPPLY_RESTED_TICKS_PER_PACK,
   ULT_CHARGE_MAX,
   createInitialDreamRoster,
   generateSupplyShelf,
   getActiveRosterSlots,
   getSupplyMaxStacks,
+  getSupplyRestedMaxPacks,
 } from "./economy.js";
-import { DEFAULT_PACK_DEFINITIONS, THEME_PACK_IDS } from "./packs.js";
+import {
+  CURRENT_SAVE_SCHEMA_VERSION,
+  INITIAL_CORE_PACKS,
+  createInitialPreferences,
+  createInitialState,
+} from "./initial-state.js";
+import {
+  BASE_RARITY_WEIGHTS,
+  DEFAULT_PACK_DEFINITIONS,
+  THEME_PACK_IDS,
+} from "./packs.js";
 import {
   SR_HARD_PITY,
   SSR_HARD_PITY,
@@ -16,81 +30,32 @@ import {
   createInitialPityState,
 } from "./pity.js";
 import { defaultRng, type Rng } from "./prng.js";
-import type {
-  CommittedState,
-  DreamRosterSlotKey,
-  DreamRosterState,
-  PackDefinition,
-  PendingRevealBatch,
-  PityState,
-  SavePreferences,
-  SupplyStationState,
+import {
+  PERSONAL_IMPRINT_TAGS,
+  RARITIES,
+  RARITY_ORDER,
+  type BookmarkedGoal,
+  type CommittedState,
+  type DreamRosterSlotKey,
+  type DreamRosterState,
+  type PackDefinition,
+  type PendingRevealBatch,
+  type PersonalImprintTag,
+  type PityState,
+  type Rarity,
+  type SavePreferences,
+  type SupplyStationState,
+  type UltDraftState,
 } from "./types.js";
 
-export const CURRENT_SAVE_SCHEMA_VERSION = 1 as const;
-export const INITIAL_CORE_PACKS = 6;
+export {
+  CURRENT_SAVE_SCHEMA_VERSION,
+  INITIAL_CORE_PACKS,
+  createInitialPreferences,
+  createInitialState,
+};
 export const MAX_FUTURE_TIMESTAMP_DRIFT_MS = 60_000;
 export const MAX_PLAYER_LEVEL = 9999;
-
-export function createInitialPreferences(): SavePreferences {
-  return {
-    audioMuted: false,
-    fastMode: false,
-    smartSuspenseProtect: true,
-    reducedMotionOverride: null,
-    telemetryEnabled: true,
-  };
-}
-
-/**
- * Create a fresh Phase 1 CommittedState:
- * - Starts with 6 ow-core packs (18 cards, aligned with Exp 3 unified start A-09)
- * - 1 ready Supply Station stack & 6 distinct theme packs on shelf (unlocks at Lv.2)
- * - Clean 5v5 Dream Roster, 0 pity, labOverride = false
- */
-export function createInitialState(
-  now: number = Date.now(),
-  rng: Rng = defaultRng,
-): CommittedState {
-  return {
-    schemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
-    createdAt: now,
-    updatedAt: now,
-    level: 1,
-    xp: 0,
-    dust: 0,
-    prisms: 0,
-    ultCharge: 0,
-    themePackVouchers: 0,
-    totalPacksOpened: 0,
-    totalCardsDrawn: 0,
-    starterPacksOpened: 0,
-    totalBlitzPlayed: 0,
-    totalUltDraftsClaimed: 0,
-    selectedPackId: "ow-core",
-    inventory: {
-      "ow-core": INITIAL_CORE_PACKS,
-    },
-    collection: {},
-    favorites: [],
-    wishlistCardId: null,
-    pity: createInitialPityState(),
-    supply: {
-      stacks: 1,
-      lastAccrualAt: now,
-      shelfPackIds: generateSupplyShelf(rng),
-      pickedIndices: [],
-      extraPickPurchased: false,
-      roundsClaimed: 0,
-    },
-    roster: createInitialDreamRoster(),
-    trophies: {},
-    pendingRevealBatch: null,
-    preferences: createInitialPreferences(),
-    labOverride: false,
-    debriefUnlockedNotified: false,
-  };
-}
 
 const FiniteNumberSchema = v.pipe(v.number(), v.finite());
 
@@ -103,6 +68,7 @@ const RawPitySchema = v.object({
   maxStandardNoSrStreak: v.optional(FiniteNumberSchema),
   maxStandardLuckStreak: v.optional(FiniteNumberSchema),
   firstSsrResetPack: v.optional(v.nullable(FiniteNumberSchema)),
+  packsSinceSsrReset: v.optional(v.nullable(FiniteNumberSchema)),
 });
 
 const RawSupplySchema = v.object({
@@ -110,8 +76,13 @@ const RawSupplySchema = v.object({
   lastAccrualAt: v.optional(FiniteNumberSchema),
   shelfPackIds: v.optional(v.array(v.string())),
   pickedIndices: v.optional(v.array(FiniteNumberSchema)),
+  pinnedSlotIndex: v.optional(v.nullable(FiniteNumberSchema)),
   extraPickPurchased: v.optional(v.boolean()),
   roundsClaimed: v.optional(FiniteNumberSchema),
+  nonBlitzCdrUsedInCycleMs: v.optional(FiniteNumberSchema),
+  restedTicks: v.optional(FiniteNumberSchema),
+  restedPacks: v.optional(FiniteNumberSchema),
+  lastRestedAccrualAt: v.optional(FiniteNumberSchema),
 });
 
 const RawRosterSchema = v.object({
@@ -122,10 +93,19 @@ const RawRosterSchema = v.object({
 
 const RawPreferencesSchema = v.object({
   audioMuted: v.optional(v.boolean()),
+  audioVolume: v.optional(FiniteNumberSchema),
   fastMode: v.optional(v.boolean()),
   smartSuspenseProtect: v.optional(v.boolean()),
+  slowRollEnabled: v.optional(v.boolean()),
+  gyroTiltEnabled: v.optional(v.boolean()),
   reducedMotionOverride: v.optional(v.nullable(v.boolean())),
   telemetryEnabled: v.optional(v.boolean()),
+});
+
+const RawBookmarkedGoalSchema = v.object({
+  kind: v.picklist(["folio", "card", "pack"]),
+  targetId: v.string(),
+  label: v.string(),
 });
 
 const RawSaveEnvelopeV1Schema = v.object({
@@ -148,11 +128,18 @@ const RawSaveEnvelopeV1Schema = v.object({
   collection: v.optional(v.record(v.string(), FiniteNumberSchema)),
   favorites: v.optional(v.array(v.string())),
   wishlistCardId: v.optional(v.nullable(v.string())),
+  wishlistCardIds: v.optional(v.array(v.string())),
   pity: v.optional(RawPitySchema),
   supply: v.optional(RawSupplySchema),
   roster: v.optional(RawRosterSchema),
   trophies: v.optional(v.record(v.string(), FiniteNumberSchema)),
   pendingRevealBatch: v.optional(v.unknown()),
+  pendingUltDraft: v.optional(v.unknown()),
+  cardImprints: v.optional(v.record(v.string(), v.string())),
+  readLoreCardIds: v.optional(v.array(v.string())),
+  seenRosterReactionCodes: v.optional(v.array(v.string())),
+  sealedFolioIds: v.optional(v.record(v.string(), FiniteNumberSchema)),
+  bookmarkedGoal: v.optional(v.nullable(RawBookmarkedGoalSchema)),
   preferences: v.optional(RawPreferencesSchema),
   labOverride: v.optional(v.boolean()),
   debriefUnlockedNotified: v.optional(v.boolean()),
@@ -288,6 +275,23 @@ function sanitizePendingBatch(
     const slotIndex: 0 | 1 | 2 =
       slotRaw === 0 || slotRaw === 1 || slotRaw === 2 ? slotRaw : 0;
 
+    const rawProbs = rec.usedProbabilities as Record<string, unknown> | undefined;
+    const usedProbabilities: Record<Rarity, number> = { ...BASE_RARITY_WEIGHTS };
+    if (rawProbs && typeof rawProbs === "object") {
+      let sum = 0;
+      const candidate: Record<Rarity, number> = { N: 0, R: 0, SR: 0, SSR: 0, UR: 0 };
+      for (const r of RARITIES) {
+        const val = Number(rawProbs[r]);
+        if (Number.isFinite(val) && val >= 0 && val <= 1) {
+          candidate[r] = val;
+          sum += val;
+        }
+      }
+      if (sum > 0.98 && sum < 1.02) {
+        for (const r of RARITIES) usedProbabilities[r] = candidate[r] / sum;
+      }
+    }
+
     sanitizedCards.push({
       cardId: canonicalCard.id,
       card: canonicalCard,
@@ -309,6 +313,7 @@ function sanitizePendingBatch(
         rec.triggeredPity === "starter_guarantee"
           ? rec.triggeredPity
           : "none",
+      usedProbabilities,
     } as PendingRevealBatch["cards"][number]);
   }
 
@@ -326,6 +331,12 @@ function sanitizePendingBatch(
     typeof b.createdAt === "number" && Number.isFinite(b.createdAt)
       ? Math.floor(b.createdAt)
       : maxAllowedTs;
+
+  const isAllDuplicateLowRarity =
+    sanitizedCards.length > 0 &&
+    sanitizedCards.every(
+      (c) => !c.isNew && RARITY_ORDER[c.card.rarity] <= RARITY_ORDER.R,
+    );
 
   return {
     batchId: b.batchId.slice(0, 64),
@@ -347,6 +358,9 @@ function sanitizePendingBatch(
         : "N",
     newCount: Math.max(0, Math.floor(Number(b.newCount) || 0)),
     dupCount: Math.max(0, Math.floor(Number(b.dupCount) || 0)),
+    isAllDuplicateLowRarity,
+    ssrMidpointRelayHit: Boolean(b.ssrMidpointRelayHit),
+    relayDustGranted: Math.max(0, Math.min(1000, Math.floor(Number(b.relayDustGranted) || 0))),
     totalDeltaXp: Math.max(0, Math.floor(Number(b.totalDeltaXp) || 0)),
     totalDeltaDust: Math.max(0, Math.floor(Number(b.totalDeltaDust) || 0)),
     totalDeltaPrisms: Math.max(0, Math.floor(Number(b.totalDeltaPrisms) || 0)),
@@ -630,11 +644,21 @@ export function sanitizeSave(
     }
   }
 
-  let wishlistCardId: string | null = data.wishlistCardId ?? null;
-  if (wishlistCardId !== null && !catalog.cardById.has(wishlistCardId)) {
-    warnings.ignoredCardIds.push(wishlistCardId);
-    wishlistCardId = null;
+  let wishlistCardIds: string[] = [];
+  const rawWishlistList =
+    data.wishlistCardIds ??
+    (data.wishlistCardId ? [data.wishlistCardId] : []);
+  for (const cid of rawWishlistList) {
+    if (!catalog.cardById.has(cid)) {
+      warnings.ignoredCardIds.push(cid);
+      continue;
+    }
+    if (!wishlistCardIds.includes(cid)) {
+      wishlistCardIds.push(cid);
+    }
   }
+  wishlistCardIds = wishlistCardIds.slice(0, MAX_WISHLIST_CARDS);
+  const wishlistCardId: string | null = wishlistCardIds[0] ?? null;
 
   // Clamp pity state within legal hard pity limits
   const rawPity = data.pity;
@@ -707,10 +731,23 @@ export function sanitizeSave(
             warnings.clampedFields,
           )
         : null,
+    packsSinceSsrReset:
+      rawPity?.packsSinceSsrReset !== undefined &&
+      rawPity.packsSinceSsrReset !== null
+        ? clampInt(
+            rawPity.packsSinceSsrReset,
+            0,
+            1_000_000,
+            0,
+            "pity.packsSinceSsrReset",
+            warnings.clampedFields,
+          )
+        : null,
   };
 
-  // Sanitize Supply Station + anti-future timestamp clamp
+  // Sanitize Supply Station + anti-future timestamp clamp (D2-A dual-layer)
   const maxStacks = getSupplyMaxStacks(level);
+  const maxRestedPacks = getSupplyRestedMaxPacks(level);
   const rawSupply = data.supply;
   const rawShelf = rawSupply?.shelfPackIds ?? [];
   const validShelf: string[] = [];
@@ -739,6 +776,31 @@ export function sanitizeSave(
     ),
   ).slice(0, 3);
 
+  const rawPin = rawSupply?.pinnedSlotIndex;
+  const pinnedSlotIndex =
+    typeof rawPin === "number" &&
+    Number.isInteger(rawPin) &&
+    rawPin >= 0 &&
+    rawPin < shelfPackIds.length &&
+    !pickedIndices.includes(rawPin)
+      ? rawPin
+      : null;
+
+  const lastAccrualAt = clampTimestamp(
+    rawSupply?.lastAccrualAt,
+    maxAllowedTs,
+    now,
+    "supply.lastAccrualAt",
+    warnings.clampedTimestamps,
+  );
+  const lastRestedAccrualAt = clampTimestamp(
+    rawSupply?.lastRestedAccrualAt,
+    maxAllowedTs,
+    lastAccrualAt,
+    "supply.lastRestedAccrualAt",
+    warnings.clampedTimestamps,
+  );
+
   const supply: SupplyStationState = {
     stacks: clampInt(
       rawSupply?.stacks,
@@ -748,15 +810,10 @@ export function sanitizeSave(
       "supply.stacks",
       warnings.clampedFields,
     ),
-    lastAccrualAt: clampTimestamp(
-      rawSupply?.lastAccrualAt,
-      maxAllowedTs,
-      now,
-      "supply.lastAccrualAt",
-      warnings.clampedTimestamps,
-    ),
+    lastAccrualAt,
     shelfPackIds,
     pickedIndices,
+    pinnedSlotIndex,
     extraPickPurchased: Boolean(rawSupply?.extraPickPurchased),
     roundsClaimed: clampInt(
       rawSupply?.roundsClaimed,
@@ -766,6 +823,31 @@ export function sanitizeSave(
       "supply.roundsClaimed",
       warnings.clampedFields,
     ),
+    nonBlitzCdrUsedInCycleMs: clampInt(
+      rawSupply?.nonBlitzCdrUsedInCycleMs,
+      0,
+      ACTIVE_CDR_NON_BLITZ_CYCLE_CAP_MS,
+      0,
+      "supply.nonBlitzCdrUsedInCycleMs",
+      warnings.clampedFields,
+    ),
+    restedTicks: clampInt(
+      rawSupply?.restedTicks,
+      0,
+      SUPPLY_RESTED_TICKS_PER_PACK - 1,
+      0,
+      "supply.restedTicks",
+      warnings.clampedFields,
+    ),
+    restedPacks: clampInt(
+      rawSupply?.restedPacks,
+      0,
+      maxRestedPacks,
+      0,
+      "supply.restedPacks",
+      warnings.clampedFields,
+    ),
+    lastRestedAccrualAt,
   };
 
   // Sanitize Dream Roster (validates owned, role match, no duplicate playerId)
@@ -828,6 +910,86 @@ export function sanitizeSave(
     }
   }
 
+  // Sanitize persisted Ult Draft (F4 anti-reroll, strict catalog SR+ whitelist)
+  let pendingUltDraft: UltDraftState | null = null;
+  if (
+    data.pendingUltDraft &&
+    typeof data.pendingUltDraft === "object" &&
+    ultCharge >= ULT_CHARGE_MAX
+  ) {
+    const rawDraft = data.pendingUltDraft as Record<string, unknown>;
+    if (Array.isArray(rawDraft.cardIds) && rawDraft.cardIds.length === 3) {
+      const ids = rawDraft.cardIds.filter(
+        (id): id is string =>
+          typeof id === "string" &&
+          catalog.cardById.has(id) &&
+          RARITY_ORDER[catalog.cardById.get(id)!.rarity] >= RARITY_ORDER.SR,
+      );
+      if (ids.length === 3) {
+        pendingUltDraft = {
+          cardIds: [ids[0]!, ids[1]!, ids[2]!],
+          createdAt: clampTimestamp(
+            typeof rawDraft.createdAt === "number" ? rawDraft.createdAt : undefined,
+            maxAllowedTs,
+            now,
+            "pendingUltDraft.createdAt",
+            warnings.clampedTimestamps,
+          ),
+        };
+      }
+    }
+  }
+
+  // Sanitize personal card imprints (owned cards + allowed tag whitelist)
+  const cardImprints: Record<string, PersonalImprintTag> = {};
+  if (data.cardImprints) {
+    for (const [cid, tag] of Object.entries(data.cardImprints)) {
+      if (
+        (collection[cid] ?? 0) > 0 &&
+        (PERSONAL_IMPRINT_TAGS as readonly string[]).includes(tag)
+      ) {
+        cardImprints[cid] = tag as PersonalImprintTag;
+      }
+    }
+  }
+
+  const readLoreSet = new Set<string>();
+  if (data.readLoreCardIds) {
+    for (const cid of data.readLoreCardIds) {
+      if (catalog.cardById.has(cid)) readLoreSet.add(cid);
+    }
+  }
+
+  const seenRosterSet = new Set<string>();
+  if (data.seenRosterReactionCodes) {
+    for (const code of data.seenRosterReactionCodes) {
+      if (code.length > 0 && code.length <= 64) seenRosterSet.add(code);
+    }
+  }
+
+  const sealedFolioIds: Record<string, number> = {};
+  if (data.sealedFolioIds) {
+    for (const [fid, ts] of Object.entries(data.sealedFolioIds)) {
+      if (fid.length > 0 && fid.length <= 80) {
+        sealedFolioIds[fid] = clampTimestamp(
+          ts,
+          maxAllowedTs,
+          now,
+          `sealedFolioIds.${fid}`,
+          warnings.clampedTimestamps,
+        );
+      }
+    }
+  }
+
+  const bookmarkedGoal: BookmarkedGoal | null = data.bookmarkedGoal
+    ? {
+        kind: data.bookmarkedGoal.kind,
+        targetId: data.bookmarkedGoal.targetId.slice(0, 80),
+        label: data.bookmarkedGoal.label.slice(0, 48),
+      }
+    : null;
+
   const createdAt = clampTimestamp(
     data.createdAt,
     maxAllowedTs,
@@ -844,12 +1006,26 @@ export function sanitizeSave(
   );
 
   const defaultPrefs = createInitialPreferences();
+  let audioVolume = defaultPrefs.audioVolume;
+  if (data.preferences?.audioVolume !== undefined) {
+    const rawVol = data.preferences.audioVolume;
+    if (rawVol < 0 || rawVol > 1) {
+      warnings.clampedFields.push("preferences.audioVolume");
+    }
+    audioVolume = Math.round(Math.min(1, Math.max(0, rawVol)) * 100) / 100;
+  }
+
   const preferences: SavePreferences = {
     audioMuted: data.preferences?.audioMuted ?? defaultPrefs.audioMuted,
+    audioVolume,
     fastMode: data.preferences?.fastMode ?? defaultPrefs.fastMode,
     smartSuspenseProtect:
       data.preferences?.smartSuspenseProtect ??
       defaultPrefs.smartSuspenseProtect,
+    slowRollEnabled:
+      data.preferences?.slowRollEnabled ?? defaultPrefs.slowRollEnabled,
+    gyroTiltEnabled:
+      data.preferences?.gyroTiltEnabled ?? defaultPrefs.gyroTiltEnabled,
     reducedMotionOverride:
       data.preferences?.reducedMotionOverride ??
       defaultPrefs.reducedMotionOverride,
@@ -877,11 +1053,18 @@ export function sanitizeSave(
     collection,
     favorites: Array.from(favoritesSet),
     wishlistCardId,
+    wishlistCardIds,
     pity,
     supply,
     roster,
     trophies,
     pendingRevealBatch,
+    pendingUltDraft,
+    cardImprints,
+    readLoreCardIds: Array.from(readLoreSet),
+    seenRosterReactionCodes: Array.from(seenRosterSet),
+    sealedFolioIds,
+    bookmarkedGoal,
     preferences,
     labOverride: Boolean(data.labOverride),
     debriefUnlockedNotified: Boolean(data.debriefUnlockedNotified),

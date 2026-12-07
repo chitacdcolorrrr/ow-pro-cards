@@ -1,20 +1,32 @@
 import * as v from "valibot";
 import {
+  MAX_TELEMETRY_BATCH_BYTES,
+  MAX_TELEMETRY_BATCH_EVENTS,
+  TELEMETRY_FLUSH_EVENT_THRESHOLD,
+  TELEMETRY_FLUSH_INTERVAL_MS,
+  bucketLevel,
+  bucketSavePacks,
+  utf8ByteLength,
+} from "./initial-state.js";
+import {
   MICRO_LOOP_TYPES,
   POOL_TIERS,
   RARITIES,
   STOP_REASON_CODES,
   SURVEY_PROMPT_IDS,
-  type LevelBucket,
-  type SavePacksBucket,
   type SurveyPayload,
   type TelemetryBatchPayload,
 } from "./types.js";
 
-export const MAX_TELEMETRY_BATCH_EVENTS = 30;
-export const MAX_TELEMETRY_BATCH_BYTES = 24 * 1024; // 24 KB hard cap
-export const TELEMETRY_FLUSH_EVENT_THRESHOLD = 15;
-export const TELEMETRY_FLUSH_INTERVAL_MS = 15_000;
+export {
+  MAX_TELEMETRY_BATCH_BYTES,
+  MAX_TELEMETRY_BATCH_EVENTS,
+  TELEMETRY_FLUSH_EVENT_THRESHOLD,
+  TELEMETRY_FLUSH_INTERVAL_MS,
+  bucketLevel,
+  bucketSavePacks,
+  utf8ByteLength,
+};
 
 const UUID_V4_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -36,46 +48,6 @@ const NonNegIntSchema = v.pipe(
   v.minValue(0),
   v.maxValue(10_000_000),
 );
-
-/** Pure ES2022 UTF-8 byte length calculation (zero TextEncoder/Buffer dependency). */
-export function utf8ByteLength(str: string): number {
-  let bytes = 0;
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
-    if (code <= 0x7f) {
-      bytes += 1;
-    } else if (code <= 0x7ff) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
-      const next = str.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        i += 1;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
-}
-
-export function bucketSavePacks(totalPacksOpened: number): SavePacksBucket {
-  if (totalPacksOpened <= 0) return "0";
-  if (totalPacksOpened <= 10) return "1-10";
-  if (totalPacksOpened <= 50) return "11-50";
-  if (totalPacksOpened <= 200) return "51-200";
-  return "200+";
-}
-
-export function bucketLevel(level: number): LevelBucket {
-  if (level <= 1) return "1";
-  if (level <= 4) return "2-4";
-  if (level <= 9) return "5-9";
-  if (level <= 19) return "10-19";
-  return "20+";
-}
 
 // ============================================================================
 // Valibot Strict Schemas (Anti-PII: rejects any non-whitelisted keys)
@@ -144,6 +116,9 @@ const PACK_OPEN_COMPLETE_ENTRIES = {
   tear_ms: NonNegIntSchema,
   anticipation_ms: NonNegIntSchema,
   inter_pull_ms: v.nullable(NonNegIntSchema),
+  decision_inter_pull_ms: v.optional(v.nullable(NonNegIntSchema)),
+  climax_hold_ms: v.optional(NonNegIntSchema),
+  all_dup_low: v.optional(v.boolean()),
   max_rarity: v.picklist(RARITIES),
   new_n: v.pipe(v.number(), v.finite(), v.integer(), v.minValue(0), v.maxValue(30)),
   dup_n: v.pipe(v.number(), v.finite(), v.integer(), v.minValue(0), v.maxValue(30)),
@@ -230,7 +205,7 @@ const MICRO_LOOP_ACTION_ENTRIES = {
 const PACING_CONTROL_TOGGLE_ENTRIES = {
   t_rel_ms: RelMsSchema,
   type: v.literal("pacing_control_toggle"),
-  control: v.picklist(["audio_mute", "turbo_mode"]),
+  control: v.picklist(["audio_mute", "turbo_mode", "smart_suspense", "slow_roll"]),
   new_state: v.boolean(),
   session_packs_so_far: NonNegIntSchema,
 } as const;

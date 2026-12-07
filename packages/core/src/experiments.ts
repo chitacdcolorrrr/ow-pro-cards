@@ -9,7 +9,8 @@ import type {
   TearMethod,
 } from "./types.js";
 
-export const PHASE1_EXPERIMENT_VERSION = "p1_2026_exp2x3" as const;
+/** Frozen three-direction baseline experiment version (Dir1/Dir2/Dir3 LOCKED v1.0). */
+export const PHASE1_EXPERIMENT_VERSION = "2.0" as const;
 
 /**
  * Phase 1 orthogonal 2-layer experimental configuration (ARCHITECTURE_PLAN §3.1):
@@ -108,6 +109,8 @@ export function resolveExperimentFeatures(
     arms.layer_framing === "C_countdown_remaining"
   ) {
     pityDisplayMode = "countdown";
+  } else if (arms.layer_framing === "D_dynamic_small_area") {
+    pityDisplayMode = "dynamic_small_area";
   }
 
   const fullLoop = arms.layer_loop !== "A_timer_gate";
@@ -193,6 +196,8 @@ export interface PackObservation {
   skipped: boolean;
   batchPacks: number;
   interPullMs: number | null;
+  /** Pure decision interval excluding reveal animation duration (F5); preferred when available. */
+  decisionInterPullMs?: number | null;
   ssrPityBefore: number;
 }
 
@@ -229,12 +234,23 @@ export interface LocalPsychProfile {
     medianInterPullMs: number | null;
     archetype: "ritualist" | "balanced" | "efficiency_hunter";
   };
-  /** Dimension 2: Goal-Gradient sensitivity (speedup when ssrPityBefore >= 35 vs <= 20, excl. first 3 packs) */
+  /** Dimension 2: Goal-Gradient & 50% Small-Area crossover (Koo & Fishbach 2012, arm x pity_half) */
   goalGradientSensitivity: {
     baselineMedianMs: number | null;
     nearPityMedianMs: number | null;
     speedupPct: number | null;
+    firstHalfMedianMs: number | null;
+    secondHalfMedianMs: number | null;
+    halfShiftPct: number | null;
     sampleSufficient: boolean;
+  };
+  /** Anti-false-victory saturation check (D6-A: final 1/3 session drift & skip ramp) */
+  saturationDiagnostic: {
+    lateThirdMedianMs: number | null;
+    earlyTwoThirdsMedianMs: number | null;
+    lateThirdSkipRate: number;
+    driftPct: number | null;
+    satiationFlag: boolean;
   };
   /** Dimension 3: Zero-pack coping persona */
   zeroPackPersona: {
@@ -316,12 +332,15 @@ export function computeLocalPsychProfile(
   const loops = input.microLoopObservations;
   const draws = input.drawSamples;
 
+  const getPureInterval = (p: PackObservation): number | null =>
+    p.decisionInterPullMs !== undefined ? p.decisionInterPullMs : p.interPullMs;
+
   // 1. Ritual vs Efficiency
   const totalObs = packs.length;
   const dragCount = packs.filter((p) => p.tearMethod === "drag").length;
   const fastOrSkipCount = packs.filter((p) => p.fastMode || p.skipped).length;
   const validIntervals = packs
-    .map((p) => p.interPullMs)
+    .map(getPureInterval)
     .filter((ms): ms is number => ms !== null && Number.isFinite(ms) && ms > 0 && ms < 120_000);
 
   const dragRate = totalObs > 0 ? Math.round((dragCount / totalObs) * 1000) / 1000 : 0;
@@ -336,24 +355,35 @@ export function computeLocalPsychProfile(
     archetype = "efficiency_hunter";
   }
 
-  // 2. Goal-Gradient Sensitivity (excludes first 3 packs onboarding ramp per R-05)
-  const postOnboarding = packs.filter(
-    (p) =>
-      p.packOrdinal > 3 &&
-      p.interPullMs !== null &&
-      Number.isFinite(p.interPullMs) &&
-      p.interPullMs > 0 &&
-      p.interPullMs < 120_000,
-  );
+  // 2. Goal-Gradient & 50% Pity-Half Crossover (excludes first 3 packs onboarding ramp per R-05)
+  const postOnboarding = packs
+    .map((p) => ({ ...p, pureMs: getPureInterval(p) }))
+    .filter(
+      (p): p is PackObservation & { pureMs: number } =>
+        p.packOrdinal > 3 &&
+        p.pureMs !== null &&
+        Number.isFinite(p.pureMs) &&
+        p.pureMs > 0 &&
+        p.pureMs < 120_000,
+    );
   const baselineIntervals = postOnboarding
     .filter((p) => p.ssrPityBefore <= 20)
-    .map((p) => p.interPullMs as number);
+    .map((p) => p.pureMs);
   const nearPityIntervals = postOnboarding
     .filter((p) => p.ssrPityBefore >= 35)
-    .map((p) => p.interPullMs as number);
+    .map((p) => p.pureMs);
+
+  const firstHalfIntervals = postOnboarding
+    .filter((p) => p.ssrPityBefore < 25)
+    .map((p) => p.pureMs);
+  const secondHalfIntervals = postOnboarding
+    .filter((p) => p.ssrPityBefore >= 25)
+    .map((p) => p.pureMs);
 
   const baselineMedianMs = median(baselineIntervals);
   const nearPityMedianMs = median(nearPityIntervals);
+  const firstHalfMedianMs = median(firstHalfIntervals);
+  const secondHalfMedianMs = median(secondHalfIntervals);
   const sampleSufficient =
     baselineIntervals.length >= 2 && nearPityIntervals.length >= 2;
   const speedupPct =
@@ -364,6 +394,45 @@ export function computeLocalPsychProfile(
       ? Math.round(((baselineMedianMs - nearPityMedianMs) / baselineMedianMs) * 1000) /
         10
       : null;
+  const halfShiftPct =
+    firstHalfIntervals.length >= 2 &&
+    secondHalfIntervals.length >= 2 &&
+    firstHalfMedianMs !== null &&
+    secondHalfMedianMs !== null &&
+    firstHalfMedianMs > 0
+      ? Math.round(((firstHalfMedianMs - secondHalfMedianMs) / firstHalfMedianMs) * 1000) /
+        10
+      : null;
+
+  // 2b. Final 1/3 Saturation Diagnostic (D6-A anti-false-victory guardrail)
+  const splitIdx = Math.floor((packs.length * 2) / 3);
+  const earlyPacks = packs.slice(0, splitIdx);
+  const latePacks = packs.slice(splitIdx);
+  const earlyTwoThirdsMedianMs = median(
+    earlyPacks
+      .map(getPureInterval)
+      .filter((ms): ms is number => ms !== null && Number.isFinite(ms) && ms > 0 && ms < 120_000),
+  );
+  const lateThirdMedianMs = median(
+    latePacks
+      .map(getPureInterval)
+      .filter((ms): ms is number => ms !== null && Number.isFinite(ms) && ms > 0 && ms < 120_000),
+  );
+  const lateThirdSkipRate =
+    latePacks.length > 0
+      ? Math.round((latePacks.filter((p) => p.skipped).length / latePacks.length) * 1000) / 1000
+      : 0;
+  const driftPct =
+    earlyTwoThirdsMedianMs !== null &&
+    lateThirdMedianMs !== null &&
+    earlyTwoThirdsMedianMs > 0 &&
+    packs.length >= 9
+      ? Math.round(((lateThirdMedianMs - earlyTwoThirdsMedianMs) / earlyTwoThirdsMedianMs) * 1000) /
+        10
+      : null;
+  const satiationFlag =
+    packs.length >= 9 &&
+    ((driftPct !== null && driftPct >= 40) || lateThirdSkipRate >= 0.7);
 
   // 3. Zero-Pack Coping Persona
   const blitzCount = loops.filter((l) => l.loopType === "scouting_blitz").length;
@@ -450,7 +519,17 @@ export function computeLocalPsychProfile(
       baselineMedianMs,
       nearPityMedianMs,
       speedupPct,
+      firstHalfMedianMs,
+      secondHalfMedianMs,
+      halfShiftPct,
       sampleSufficient,
+    },
+    saturationDiagnostic: {
+      lateThirdMedianMs,
+      earlyTwoThirdsMedianMs,
+      lateThirdSkipRate,
+      driftPct,
+      satiationFlag,
     },
     zeroPackPersona: {
       persona,

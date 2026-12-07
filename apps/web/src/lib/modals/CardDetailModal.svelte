@@ -1,5 +1,9 @@
 <script lang="ts">
-  import type { PlayerCard } from "@ow-pro-cards/core";
+  import {
+    PERSONAL_IMPRINT_TAGS,
+    recommendBestPackForCard,
+    type PlayerCard,
+  } from "@ow-pro-cards/core";
   import ModalShell from "../components/ModalShell.svelte";
   import {
     EDITION_LABELS,
@@ -8,6 +12,7 @@
     REGION_LABELS,
     ROLE_LABELS,
     STAT_META,
+    clampStrokeForCardBg,
   } from "../format.js";
   import { appStore } from "../store.svelte.js";
 
@@ -22,6 +27,13 @@
   const meta = $derived(RARITY_META[card.rarity]);
   const ownedCount = $derived(appStore.committed.collection[card.id] ?? 0);
   const isFav = $derived(appStore.committed.favorites.includes(card.id));
+  const isWishlisted = $derived(appStore.committed.wishlistCardIds.includes(card.id));
+  const currentImprint = $derived(appStore.committed.cardImprints[card.id] ?? null);
+  const safeStroke = $derived(clampStrokeForCardBg(card.teamColors[0], false));
+
+  const bestPackRec = $derived(
+    appStore.catalog ? recommendBestPackForCard(card.id, appStore.catalog) : null,
+  );
 
   // Radar geometry (cx=120, cy=120, maxR=84)
   const CX = 120;
@@ -29,7 +41,7 @@
   const MAX_R = 84;
 
   function polarPoint(index: number, ratio: number): [number, number] {
-    const angle = (-Math.PI / 2) + (index * Math.PI * 2) / 6;
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / 6;
     return [
       Math.round((CX + Math.cos(angle) * MAX_R * ratio) * 10) / 10,
       Math.round((CY + Math.sin(angle) * MAX_R * ratio) * 10) / 10,
@@ -46,7 +58,6 @@
       .join(" "),
   );
 
-  // Interactive transparent wedge <polygon> per axis (U-P2-1)
   function wedgePoints(index: number): string {
     const halfStep = Math.PI / 6;
     const mid = -Math.PI / 2 + (index * Math.PI * 2) / 6;
@@ -57,7 +68,6 @@
     return `${CX},${CY} ${p1x},${p1y} ${p2x},${p2y}`;
   }
 
-  // Compute live catalog percentile for the inspected dimension
   const selectedStatInfo = $derived.by(() => {
     const stat = STAT_META[selectedStatIdx] ?? STAT_META[0]!;
     const value = card.stats[selectedStatIdx] ?? 0;
@@ -88,16 +98,17 @@
     <!-- Top Identity & Rating Provenance Strip -->
     <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="font-display text-3xl font-extrabold leading-none text-[#181B20]">
+        <span class="font-display text-[32px] font-extrabold leading-none text-[#181B20]">
           OVR {card.ovr}
         </span>
         <span
-          class={`rounded-full px-2.5 py-0.5 font-mono-num text-xs font-extrabold ${
+          class={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono-num text-xs font-extrabold ${
             meta.isPrismatic ? "ur-prism-bg border border-[#0F172A]/20" : ""
           }`}
           style={meta.isPrismatic ? "" : `background:${meta.badgeBg};color:${meta.textColor};`}
         >
-          {meta.label}
+          <span aria-hidden="true">{meta.emblem}</span>
+          <span>{meta.label}</span>
         </span>
         <span class="rounded bg-[#FFFFFF] px-2 py-0.5 font-mono-num text-[11px] font-semibold text-[#181B20]">
           {EDITION_LABELS[card.edition]}
@@ -108,32 +119,86 @@
             ? "人工策展精校：结合巅峰履历与历史统治力精修"
             : "算法估值：基于 Liquipedia 生涯客观指标统一计算"}
         >
-          {card.ratingSource === "curated" ? "评分来源: 策展精校" : "评分来源: 算法估值"}
+          {card.ratingSource === "curated" ? "评分: 策展精校" : "评分: 算法估值"}
         </span>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-1.5">
         <span class="font-mono-num text-xs text-[#474D57]">
           {ownedCount > 0 ? `已拥有 ×${ownedCount}` : "尚未收录"}
         </span>
         <button
           type="button"
+          onclick={() => appStore.toggleWishlist(card.id)}
+          aria-pressed={isWishlisted}
+          class={`hit-target rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+            isWishlisted
+              ? "border-[#B84400] bg-[#FFF7ED] text-[#B84400]"
+              : "border-[#181B20]/18 bg-[#FFFFFF] text-[#474D57] hover:border-[#B84400]"
+          }`}
+        >
+          {isWishlisted ? "🎯 心愿目标" : "🎯 加心愿"}
+        </button>
+        <button
+          type="button"
           onclick={() => appStore.toggleFavorite(card.id)}
           aria-pressed={isFav}
-          class="rounded-lg border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 text-xs font-bold text-[#9A4D00] hover:bg-[#FFF7ED]"
+          class="hit-target rounded-lg border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 text-xs font-bold text-[#9A4D00] hover:bg-[#FFF7ED]"
         >
           {isFav ? "★ 已收藏" : "☆ 收藏"}
         </button>
       </div>
     </div>
 
-    <!-- Interactive 6-Axis Radar + Inspector -->
+    <!-- Personal Ex-Libris Steel Imprint Selector (Owned Cards) or Best-Pack Math Recommender (Unowned) -->
+    {#if ownedCount > 0}
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#9A4D00]/25 bg-[#FFFBF5] px-3 py-2.5 text-xs">
+        <span class="font-bold text-[#9A4D00]">个人印记钢印（-3° 永久压印于卡面）：</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          {#each PERSONAL_IMPRINT_TAGS as tag (tag)}
+            <button
+              type="button"
+              onclick={() => appStore.stampImprint(card.id, currentImprint === tag ? null : tag)}
+              aria-pressed={currentImprint === tag}
+              class={`hit-target rounded-md border px-2 py-1 font-mono-num text-[11px] font-bold transition ${
+                currentImprint === tag
+                  ? "border-[#9A4D00] bg-[#9A4D00] text-[#FFFFFF]"
+                  : "border-[#181B20]/16 bg-[#FFFFFF] text-[#181B20] hover:border-[#9A4D00]"
+              }`}
+            >
+              {tag}
+            </button>
+          {/each}
+        </div>
+      </div>
+    {:else if bestPackRec}
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#181B20]/14 bg-[#FAF7F2] px-3 py-2.5 text-xs">
+        <span class="text-[#474D57]">
+          <strong class="text-[#181B20]">透明概率寻卡建议：</strong>
+          该卡收录于 <strong>{bestPackRec.packName}</strong>（池深 {bestPackRec.poolSize} 张 · 同阶 {bestPackRec.rarityCountInPool} 张 · 数学单卡率约
+          <strong class="font-mono-num text-[#B84400]">{bestPackRec.chancePerCardPct}%</strong>，心愿单绝不暗改概率）。
+        </span>
+        <button
+          type="button"
+          onclick={() => {
+            appStore.selectPack(bestPackRec.packId);
+            onClose();
+            appStore.navigate("/");
+          }}
+          class="hit-target rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-2.5 py-1 text-xs font-bold text-[#181B20] hover:border-[#B84400]"
+        >
+          去开包台看此包
+        </button>
+      </div>
+    {/if}
+
+    <!-- Interactive 6-Axis Radar + Inspector (V-F5: restored :focus-visible on polygon & clamped stroke!) -->
     <div class="grid grid-cols-1 items-center gap-4 rounded-xl border border-[#181B20]/14 bg-[#FFFFFF] p-3.5 sm:grid-cols-2">
       <div class="flex flex-col items-center">
         <svg
           viewBox="0 0 240 240"
           class="h-56 w-56 max-w-full"
-          role="img"
+          role="group"
           aria-label={`${card.handle} 六维属性雷达图`}
         >
           {#each [0.33, 0.66, 1] as ring}
@@ -160,28 +225,27 @@
               y={ly}
               text-anchor="middle"
               dominant-baseline="central"
-              class="fill-[#181B20] font-mono-num text-[10px] font-bold"
+              class="fill-[#181B20] font-mono-num text-[11px] font-bold"
             >
               {stat.code}
             </text>
           {/each}
 
-          <!-- Player 6-axis stat area -->
+          <!-- Player 6-axis stat area (WCAG-clamped stroke >= 3.0:1) -->
           <polygon
             points={dataPolygon}
-            fill={card.teamColors[0]}
-            fill-opacity="0.24"
-            stroke={card.teamColors[0]}
+            fill={safeStroke}
+            fill-opacity="0.22"
+            stroke={safeStroke}
             stroke-width="2.2"
           />
 
-          <!-- Highlight dot for selected axis -->
           {#each [selectedStatIdx] as idx}
             {@const [dx, dy] = polarPoint(idx, Math.max(0.15, Math.min(1, (card.stats[idx] ?? 0) / 100)))}
             <circle cx={dx} cy={dy} r="4.5" fill="#B84400" stroke="#FFFFFF" stroke-width="1.5" />
           {/each}
 
-          <!-- Transparent clickable & keyboard-accessible <polygon> sector hit targets -->
+          <!-- Transparent clickable & keyboard-accessible sector hit targets (NO outline-none! V-F5) -->
           {#each STAT_META as stat, i (stat.key)}
             <polygon
               points={wedgePoints(i)}
@@ -196,11 +260,11 @@
                   selectedStatIdx = i;
                 }
               }}
-              class="cursor-pointer outline-none"
+              class="cursor-pointer"
             />
           {/each}
         </svg>
-        <p class="text-[11px] text-[#555C66]">点击雷达扇区或右侧维度标签查看详细定义与全库分位</p>
+        <p class="text-[11px] text-[#555C66]">点击或按 Tab 聚焦雷达扇区查看详细定义与全库分位</p>
       </div>
 
       <div class="flex flex-col gap-2.5">
@@ -210,13 +274,13 @@
               type="button"
               onclick={() => (selectedStatIdx = i)}
               aria-pressed={selectedStatIdx === i}
-              class={`rounded-lg border px-2 py-1.5 text-left font-mono-num text-xs transition ${
+              class={`hit-target rounded-lg border px-2 py-1.5 text-left font-mono-num text-xs transition ${
                 selectedStatIdx === i
                   ? "border-[#B84400] bg-[#FFF7ED] text-[#181B20]"
                   : "border-[#181B20]/14 bg-[#F5F2EB] text-[#474D57] hover:bg-[#EAE5DA]"
               }`}
             >
-              <span class="block text-[10px] font-bold">{stat.code}</span>
+              <span class="block text-[11px] font-bold">{stat.code}</span>
               <strong class="text-sm text-[#181B20]">{card.stats[i]}</strong>
             </button>
           {/each}

@@ -2,6 +2,7 @@
   "name": "@ow-pro-cards/core",
   "version": "0.1.0",
   "private": true,
+  "sideEffects": false,
   "type": "module",
   "license": "MIT",
   "main": "./dist/index.js",

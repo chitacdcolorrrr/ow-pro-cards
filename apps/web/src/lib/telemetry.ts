@@ -1,20 +1,36 @@
 import {
-  MAX_TELEMETRY_BATCH_EVENTS,
   PHASE1_EXPERIMENT_VERSION,
+  assignExperimentArms,
+} from "@ow-pro-cards/core/experiments";
+import {
+  MAX_TELEMETRY_BATCH_EVENTS,
   TELEMETRY_FLUSH_EVENT_THRESHOLD,
   TELEMETRY_FLUSH_INTERVAL_MS,
-  assignExperimentArms,
-  validateSurveyPayload,
-  validateTelemetryBatch,
-  type DrawExpectationSample,
-  type ExperimentArms,
-  type MicroLoopObservation,
-  type PackObservation,
-  type SurveyPayload,
-  type TelemetryBatchPayload,
-  type TelemetryContext,
-  type TelemetryEvent,
+  utf8ByteLength,
+} from "@ow-pro-cards/core/initial-state";
+import type {
+  DrawExpectationSample,
+  ExperimentArms,
+  MicroLoopObservation,
+  PackObservation,
+  SurveyPayload,
+  TelemetryBatchPayload,
+  TelemetryContext,
+  TelemetryEvent,
 } from "@ow-pro-cards/core";
+
+type TelemetryValidatorMod = typeof import("@ow-pro-cards/core/telemetry");
+let validatorModCache: TelemetryValidatorMod | null = null;
+let validatorModPromise: Promise<TelemetryValidatorMod> | null = null;
+
+function loadTelemetryValidators(): Promise<TelemetryValidatorMod> {
+  if (validatorModCache) return Promise.resolve(validatorModCache);
+  validatorModPromise ??= import("@ow-pro-cards/core/telemetry").then((mod) => {
+    validatorModCache = mod;
+    return mod;
+  });
+  return validatorModPromise;
+}
 
 export type BatchDeliveryStatus =
   | "queued"
@@ -179,11 +195,11 @@ export class TelemetryClient {
     this.onChange = options.onChange;
 
     if (this.dryRun) {
-      this.seedReviewerDryRunPreview();
+      void this.seedReviewerDryRunPreview();
     }
   }
 
-  private seedReviewerDryRunPreview(): void {
+  private async seedReviewerDryRunPreview(): Promise<void> {
     const sampleBatch: TelemetryBatchPayload = {
       schema_v: 1,
       app_v: this.appVersion,
@@ -222,6 +238,7 @@ export class TelemetryClient {
         },
       ],
     };
+    const { validateTelemetryBatch } = await loadTelemetryValidators();
     const validated = validateTelemetryBatch(sampleBatch);
     if (validated.ok) {
       for (const ev of validated.payload.events) {
@@ -234,11 +251,16 @@ export class TelemetryClient {
         payload: validated.payload,
         byteLength: validated.byteLength,
       });
+      this.onChange?.();
     }
   }
 
   start(): void {
     if (this.flushTimer !== null || typeof setInterval === "undefined") return;
+    // Warm up the lazy Valibot validator after first paint so synchronous unload/sendBeacon can validate immediately
+    setTimeout(() => {
+      void loadTelemetryValidators();
+    }, 1500);
     this.flushTimer = setInterval(() => {
       if (this.queue.length > 0) {
         void this.flush("periodic");
@@ -424,6 +446,44 @@ export class TelemetryClient {
 
     const slice = this.queue.splice(0, MAX_TELEMETRY_BATCH_EVENTS);
     const batch = this.buildBatch(slice);
+
+    // Synchronous unload/sendBeacon path when validator is already warmed (or direct serialized payload)
+    if (reason === "unload" && !this.dryRun && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      try {
+        let serialized: string;
+        let byteLength: number;
+        let payload = batch;
+        if (validatorModCache) {
+          const validated = validatorModCache.validateTelemetryBatch(batch);
+          if (!validated.ok) return;
+          serialized = validated.serialized;
+          byteLength = validated.byteLength;
+          payload = validated.payload;
+        } else {
+          serialized = JSON.stringify(batch);
+          byteLength = utf8ByteLength(serialized);
+        }
+        const blob = new Blob([serialized], {
+          type: "application/json",
+        });
+        const ok = navigator.sendBeacon("/api/v1/events", blob);
+        this.pushBatchLog({
+          id: `beacon_${Date.now()}`,
+          atMs: Date.now(),
+          status: ok ? "sent" : "dropped_offline",
+          httpStatus: ok ? 202 : 0,
+          payload,
+          byteLength,
+        });
+        this.markRecentEvents(ok ? "sent" : "dropped", slice.length);
+        this.onChange?.();
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+
+    const { validateTelemetryBatch } = await loadTelemetryValidators();
     const validated = validateTelemetryBatch(batch);
     if (!validated.ok) {
       return;
@@ -506,6 +566,7 @@ export class TelemetryClient {
       },
     ]);
     batch.lab_override = true;
+    const { validateTelemetryBatch } = await loadTelemetryValidators();
     const validated = validateTelemetryBatch(batch);
     if (!validated.ok) return { ok: false, status: 400 };
 
@@ -553,6 +614,7 @@ export class TelemetryClient {
       score: params.score,
       ...(params.stopReasonCode ? { stop_reason_code: params.stopReasonCode } : {}),
     };
+    const { validateSurveyPayload } = await loadTelemetryValidators();
     const validated = validateSurveyPayload(raw);
     if (!validated.ok) return { ok: false, dryRun: this.dryRun };
 

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { TEAMS } from "../data-src/teams.mjs";
 import { SYNERGIES } from "../data-src/synergies.mjs";
+import { MICRO_FOLIOS } from "../data-src/folios.mjs";
 import { CURATED_APEX } from "../data-src/curated-apex.mjs";
 import { CURATED_OWL } from "../data-src/curated-owl.mjs";
 import { CURATED_OWCS } from "../data-src/curated-owcs.mjs";
@@ -21,6 +22,7 @@ const ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(ROOT, "apps", "web", "public", "data");
 const CATALOG_OUT = path.join(OUT_DIR, "catalog-v1.json");
 const SYNERGIES_OUT = path.join(OUT_DIR, "synergies-v1.json");
+const FOLIOS_OUT = path.join(OUT_DIR, "folios-v1.json");
 
 const MAX_CATALOG_BROTLI_BYTES = 20 * 1024; // 20,480 bytes hard gate
 
@@ -246,8 +248,36 @@ function build() {
     synergies: SYNERGIES,
   };
 
+  // Validate and compile independent lazy-loaded Micro-Folios shard (0 bytes added to catalog-v1.json)
+  const seenFolioIds = new Set();
+  for (const folio of MICRO_FOLIOS) {
+    if (seenFolioIds.has(folio.id)) {
+      throw new Error(`Duplicate folio id: ${folio.id}`);
+    }
+    seenFolioIds.add(folio.id);
+    if (!Array.isArray(folio.cardIds) || folio.cardIds.length < 3 || folio.cardIds.length > 5) {
+      throw new Error(`Folio "${folio.id}" must have 3-5 cardIds`);
+    }
+    if (!Array.isArray(folio.slotLabels) || folio.slotLabels.length !== folio.cardIds.length) {
+      throw new Error(`Folio "${folio.id}" slotLabels length mismatch`);
+    }
+    for (const cid of folio.cardIds) {
+      if (!seenIds.has(cid)) {
+        throw new Error(`Broken folio card reference: "${folio.id}" -> "${cid}"`);
+      }
+    }
+  }
+
+  const foliosPayload = {
+    schemaVersion: 1,
+    generatedAt: "2026-12-07",
+    license: "CC BY-SA 3.0",
+    folios: MICRO_FOLIOS,
+  };
+
   const catalogJson = JSON.stringify(catalogPayload);
   const synergiesJson = JSON.stringify(synergiesPayload);
+  const foliosJson = JSON.stringify(foliosPayload);
 
   const catalogBuf = Buffer.from(catalogJson, "utf8");
   const catalogBrotli = zlib.brotliCompressSync(catalogBuf, {
@@ -266,6 +296,14 @@ function build() {
     },
   });
 
+  const foliosBuf = Buffer.from(foliosJson, "utf8");
+  const foliosBrotli = zlib.brotliCompressSync(foliosBuf, {
+    params: {
+      [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+      [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+    },
+  });
+
   if (catalogBrotli.length > MAX_CATALOG_BROTLI_BYTES) {
     throw new Error(
       `[BUDGET EXCEEDED] catalog-v1.json Brotli size ${catalogBrotli.length} B > limit ${MAX_CATALOG_BROTLI_BYTES} B (20 KB)`
@@ -275,14 +313,18 @@ function build() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(CATALOG_OUT, catalogJson, "utf8");
   fs.writeFileSync(SYNERGIES_OUT, synergiesJson, "utf8");
+  fs.writeFileSync(FOLIOS_OUT, foliosJson, "utf8");
 
   console.log(`[build-catalog] OK`);
-  console.log(`  Cards: ${rows.length} | Synergies: ${SYNERGIES.length} | Teams: ${teamInterner.list.length} | Heroes: ${heroInterner.list.length}`);
+  console.log(`  Cards: ${rows.length} | Synergies: ${SYNERGIES.length} | Folios: ${MICRO_FOLIOS.length} | Teams: ${teamInterner.list.length} | Heroes: ${heroInterner.list.length}`);
   console.log(
     `  catalog-v1.json   raw=${catalogBuf.length} B (${(catalogBuf.length / 1024).toFixed(2)} KB) | gzip=${catalogGzip.length} B | brotli=${catalogBrotli.length} B (${(catalogBrotli.length / 1024).toFixed(2)} KB <= 20.00 KB)`
   );
   console.log(
     `  synergies-v1.json raw=${synergiesBuf.length} B (${(synergiesBuf.length / 1024).toFixed(2)} KB) | brotli=${synergiesBrotli.length} B (${(synergiesBrotli.length / 1024).toFixed(2)} KB)`
+  );
+  console.log(
+    `  folios-v1.json    raw=${foliosBuf.length} B (${(foliosBuf.length / 1024).toFixed(2)} KB) | brotli=${foliosBrotli.length} B (${(foliosBrotli.length / 1024).toFixed(2)} KB)`
   );
 }
 

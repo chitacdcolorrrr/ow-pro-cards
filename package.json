@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "build:core": "npm run build --workspace=@ow-pro-cards/core",
+    "build:fonts": "node scripts/build-fonts.mjs",
     "build:catalog": "node scripts/build-catalog.mjs && node scripts/generate-svg-patterns.mjs",
     "verify:catalog": "node scripts/verify-catalog.mjs",
     "dev": "npm run dev --workspace=@ow-pro-cards/web",
@@ -18,7 +19,8 @@
     "test": "npm run test --workspaces --if-present",
     "test:core": "npm run test --workspace=@ow-pro-cards/core",
     "test:worker": "npm run test --workspace=@ow-pro-cards/web",
-    "test:mc": "tsx scripts/monte-carlo.ts"
+    "test:mc": "tsx scripts/monte-carlo.ts",
+    "verify:gates": "node scripts/verify-e2e-and-gates.mjs"
   },
   "devDependencies": {
     "@types/node": "^25.0.0",

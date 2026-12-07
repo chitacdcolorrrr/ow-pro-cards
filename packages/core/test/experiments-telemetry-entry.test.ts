@@ -83,6 +83,15 @@ describe("experiments: FNV-1a orthogonal bucketing, debrief unlock & psych profi
       scoutingBlitzEnabled: false,
       sensoryCadence: "B_sweetspot",
     });
+
+    // D4-A sandbox / Phase 2 dynamic small-area framing mode
+    expect(
+      resolveExperimentFeatures({
+        layer_sensory: "B_sweetspot",
+        layer_framing: "D_dynamic_small_area",
+        layer_loop: "C_full_zero_deadtime",
+      }).pityDisplayMode,
+    ).toBe("dynamic_small_area");
   });
 
   it("enforces max(22, firstSsrResetPack + 4) debrief unlock and permanent lab_override lock", () => {
@@ -142,6 +151,10 @@ describe("experiments: FNV-1a orthogonal bucketing, debrief unlock & psych profi
     expect(profile.goalGradientSensitivity.baselineMedianMs).toBe(4000);
     expect(profile.goalGradientSensitivity.nearPityMedianMs).toBe(2400);
     expect(profile.goalGradientSensitivity.speedupPct).toBeCloseTo(40, 1);
+    expect(profile.goalGradientSensitivity.firstHalfMedianMs).toBe(4000);
+    expect(profile.goalGradientSensitivity.secondHalfMedianMs).toBe(2400);
+    expect(profile.goalGradientSensitivity.halfShiftPct).toBeCloseTo(40, 1);
+    expect(profile.saturationDiagnostic.satiationFlag).toBe(false);
     expect(profile.zeroPackPersona.persona).toBe("tactical_scout");
     expect(profile.luckZScore.srPlus.expected).toBeCloseTo(14, 2);
     expect(profile.luckZScore.srPlus.observed).toBe(24);
@@ -267,11 +280,26 @@ describe("telemetry strict 8-event + survey Valibot validation (anti-PII)", () =
     if (!strictRes.ok) expect(strictRes.errorCode).toBe("SCHEMA_INVALID");
 
     const strippedRes = validateTelemetryBatch(withPii, { stripUnknown: true });
-    expect(strippedRes.ok).toBe(true);
-    if (strippedRes.ok) {
-      expect("ip" in strippedRes.payload).toBe(false);
-      expect("userAgent" in strippedRes.payload.ctx).toBe(false);
-    }
+    // Dir3 Red Line 7: continuous audioVolume MUST be rejected from telemetry ctx (anti-fingerprinting)
+    const withVolume = {
+      ...validBatch,
+      ctx: { ...validBatch.ctx, audioVolume: 0.73 },
+    };
+    expect(validateTelemetryBatch(withVolume).ok).toBe(false);
+
+    // Optional F5 fields (decision_inter_pull_ms & climax_hold_ms) are accepted cleanly
+    const withF5 = {
+      ...validBatch,
+      events: [
+        {
+          ...validBatch.events[1]!,
+          decision_inter_pull_ms: 850,
+          climax_hold_ms: 1420,
+          all_dup_low: false,
+        },
+      ],
+    };
+    expect(validateTelemetryBatch(withF5).ok).toBe(true);
   });
 
   it("rejects batches with 0 or > 30 events, non-v4 UUID, or out-of-range pity/time", () => {

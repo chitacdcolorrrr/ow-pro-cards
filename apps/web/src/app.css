@@ -1,5 +1,48 @@
 @import "tailwindcss";
 
+/* Self-hosted ASCII/symbol WOFF2 subsets (12.33 KB total, 0 external font requests, V6-A) */
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/fonts/barlow-condensed-800.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Barlow Condensed Fallback";
+  src: local("Arial Narrow"), local("Helvetica Neue"), local("Arial");
+  ascent-override: 96%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+  size-adjust: 82%;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Fallback";
+  src: local("SF Mono"), local("Menlo"), local("Consolas"), local("Liberation Mono");
+  ascent-override: 98%;
+  descent-override: 26%;
+  line-gap-override: 0%;
+  size-adjust: 98%;
+}
+
 :root {
   color-scheme: light;
   --bg-canvas: #F5F2EB;
@@ -13,18 +56,45 @@
   --ink-secondary: #474D57;
   --ink-muted: #555C66;
 
-  /* Overwatch architectural engineering orange (AA >= 4.86:1 paper, 5.43:1 white) */
+  /* Overwatch architectural engineering orange (AA: #B84400 4.86:1 paper, #AD3F00 4.79:1 elev, #F06A00 5.56:1 foil) */
   --accent-ow-ink: #B84400;
+  --accent-ow-ink-elev: #AD3F00;
   --accent-ow-foil: #F06A00;
   --badge-alert: #BE123C;
 
-  /* Rarity inks on light paper (all >= 5.4:1; UR dark ink on prismatic band >= 7:1) */
+  /* CVD-safe V3-A 5-tier rarity tokens (all >= 4.5:1 text, >= 3.0:1 graphical border) */
   --rarity-n: #4F5864;
-  --rarity-r: #1A56DB;
-  --rarity-sr: #7E22CE;
+  --rarity-n-bg: #E5E7EB;
+  --rarity-n-border: #6B7280;
+  --rarity-r: #0369A1;
+  --rarity-r-bg: #E0F2FE;
+  --rarity-r-border: #0284C7;
+  --rarity-sr: #6B21A8;
+  --rarity-sr-bg: #F3E8FF;
+  --rarity-sr-border: #7E22CE;
   --rarity-ssr: #9A4D00;
+  --rarity-ssr-bg: #FEF3C7;
+  --rarity-ssr-border: #B45309;
   --rarity-ssr-foil: #F59E0B;
+  --rarity-ur-bg: #0F172A;
   --rarity-ur-ink: #0F172A;
+  --rarity-ur-text: #F5F2EB;
+
+  /* Specialized semantic palettes (S2/S4/S5/S7/S8) */
+  --ledger-bg: #EFECE4;
+  --ledger-ink: #5C5449;
+  --rested-bg: #F2F5F1;
+  --rested-ink: #245542;
+  --blitz-wrong-bg: #F5EFEA;
+  --blitz-wrong-ink: #6B4F3B;
+  --blitz-wrong-border: #8C6D56;
+  --wax-bg: #9F1239;
+  --wax-ink: #FFF8F1;
+  --showcase-bg: #F4EFE6;
+  --showcase-card: #FAF7F2;
+  --domain-indep: #3B4A5A;
+  --domain-bayes: #8A4B08;
+  --domain-hot: #2D5A47;
 
   /* Role semantic accents */
   --role-tank: #1D4ED8;
@@ -38,9 +108,9 @@
   --header-h: 58px;
   --bottom-nav-h: 62px;
 
-  --font-display: "DIN Condensed", "Bahnschrift", "Arial Narrow", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-display: "Barlow Condensed", "Barlow Condensed Fallback", "DIN Condensed", "Arial Narrow", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 *, *::before, *::after {
@@ -55,17 +125,19 @@ body {
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
+  text-autospace: ideograph-alpha ideograph-numeric;
   overflow-x: hidden;
-  /* Explicitly keep vertical scrolling available on small/landscape viewports */
   overflow-y: auto;
 }
 
+/* Warm architectural drafting paper: 0.032 grid + <260B static dot-matrix SVG (0 feTurbulence, 0 fixed attach) */
 .ow-paper-ground {
   background-color: var(--bg-canvas);
   background-image:
-    linear-gradient(to right, rgba(24, 27, 32, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(24, 27, 32, 0.045) 1px, transparent 1px);
-  background-size: 24px 24px;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Ccircle cx='12' cy='14' r='.7' fill='%23181B20' fill-opacity='.04'/%3E%3Ccircle cx='44' cy='28' r='.6' fill='%23181B20' fill-opacity='.035'/%3E%3Ccircle cx='28' cy='52' r='.7' fill='%23181B20' fill-opacity='.03'/%3E%3C/svg%3E"),
+    linear-gradient(to right, rgba(24, 27, 32, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 27, 32, 0.032) 1px, transparent 1px);
+  background-size: 64px 64px, 24px 24px, 24px 24px;
 }
 
 :focus-visible {
@@ -75,28 +147,58 @@ body {
 
 .font-display {
   font-family: var(--font-display);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .font-mono-num {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "liga" 0;
 }
 
-/* Prismatic UR surface — unmistakably distinct from SR purple */
+/* Prismatic UR surface — window-framed refraction on obsidian #0F172A substrate (V1-A) */
 .ur-prism-bg {
   background: linear-gradient(125deg, #CFFAFE 0%, #FEF3C7 48%, #FAE8FF 100%);
   color: var(--rarity-ur-ink);
+}
+
+.ur-obsidian-card {
+  background:
+    repeating-linear-gradient(
+      88deg,
+      rgba(255, 255, 255, 0.025) 0px,
+      rgba(255, 255, 255, 0.025) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    linear-gradient(155deg, #162137 0%, #0F172A 56%, #0B1120 100%);
+  color: var(--rarity-ur-text);
 }
 
 .ur-prism-ring {
   background: conic-gradient(from 40deg, #06B6D4, #F59E0B, #D946EF, #06B6D4);
 }
 
+/* Rarity top-bar geometric stripe patterns (channel 3 CVD redundancy) */
+.stripe-sr {
+  background: repeating-linear-gradient(
+    -45deg,
+    #7E22CE 0px,
+    #7E22CE 6px,
+    #A855F7 6px,
+    #A855F7 10px
+  );
+}
+
+.stripe-ssr {
+  background: linear-gradient(90deg, #B45309 0%, #F59E0B 50%, #B45309 100%);
+}
+
 /* Matte titanium foil pack aesthetic */
 .foil-pack-surface {
   background: linear-gradient(155deg, #252A34 0%, #181B20 55%, #101217 100%);
   color: #F5F2EB;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
     0 20px 44px rgba(24, 27, 32, 0.24),
     0 2px 6px rgba(24, 27, 32, 0.14),
@@ -106,14 +208,30 @@ body {
 .foil-hazard-strip {
   background: repeating-linear-gradient(
     -45deg,
-    var(--accent-ow-foil),
-    var(--accent-ow-foil) 9px,
+    var(--pack-accent, var(--accent-ow-foil)),
+    var(--pack-accent, var(--accent-ow-foil)) 9px,
     #181B20 9px,
     #181B20 16px
   );
 }
 
-/* Touch hit-area expander (>=44px on coarse pointer, >=32px on desktop) */
+/* GPU-only scaleX progress bars (0 width layout transitions, V-F12) */
+.scale-bar {
+  transform-origin: left center;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scale-bar-fast {
+  transform-origin: left center;
+  transition: transform 75ms linear;
+}
+
+.scale-bar-cdr {
+  transform-origin: left center;
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Touch hit-area expander (>=44px on coarse pointer, >=32px on desktop; 100% buttons, V-F10) */
 .hit-target {
   position: relative;
   min-width: 32px;
@@ -130,7 +248,8 @@ body {
 .hit-target::before {
   content: "";
   position: absolute;
-  inset: -6px;
+  inset: -4px;
+  pointer-events: auto;
 }
 
 /* Top bar 3-column grid (zero collision down to 320px) */
@@ -153,7 +272,7 @@ body {
   }
 }
 
-/* Landscape dual-column pack stage (fixes 844x390 & 667x375 clipping P0-1) */
+/* Pack stage responsive layout: mobile centered -> desktop >=900px 58:42 workbench (V2-A) -> landscape 44:56 */
 .pack-stage-layout {
   display: flex;
   flex-direction: column;
@@ -166,6 +285,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
 }
 
 .pack-stage-controls {
@@ -176,6 +296,23 @@ body {
   gap: 0.75rem;
 }
 
+@media (min-width: 900px) and (min-height: 501px) {
+  .pack-stage-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+    align-items: start;
+    gap: 1.75rem;
+  }
+
+  .pack-stage-visual {
+    padding: 1.25rem 0;
+  }
+
+  .pack-stage-controls {
+    max-width: none;
+  }
+}
+
 @media (max-height: 500px) and (min-width: 560px) {
   :root {
     --header-h: 48px;
@@ -184,7 +321,7 @@ body {
 
   .pack-stage-layout {
     display: grid;
-    grid-template-columns: minmax(0, 0.44fr) minmax(0, 0.56fr);
+    grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
     align-items: start;
     gap: 1rem;
   }
@@ -197,19 +334,172 @@ body {
     max-width: 210px !important;
     min-height: 236px !important;
   }
+
+  .anticipating-stage {
+    min-height: 220px !important;
+    padding: 1rem !important;
+  }
 }
 
-/* Anticipation & Overload Reversal visual motion */
+/* ==========================================================================
+ * M01–M16 GPU-only Choreography Keyframes (ONLY transform & opacity!)
+ * ========================================================================== */
+
+.pack-foil-card.is-pressing {
+  transform: scale(0.992);
+  transition: transform 60ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes ow-tear-rebound {
+  0% { transform: rotate(-0.8deg); }
+  55% { transform: rotate(0.3deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.anim-tear-rebound {
+  animation: ow-tear-rebound 210ms cubic-bezier(0.34, 1.28, 0.64, 1) both;
+}
+
+@keyframes ow-pack-recoil {
+  0% { transform: translateY(0); }
+  45% { transform: translateY(5px); }
+  100% { transform: translateY(0); }
+}
+
+.anim-pack-recoil {
+  animation: ow-pack-recoil 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ow-seal-flash {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.anim-seal-flash {
+  animation: ow-seal-flash 180ms ease-out both;
+}
+
+/* M06: Anti-Soft-LDW matte archival ledger (zero bounce / zero overshoot) */
+@keyframes ow-ledger-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.anim-ledger-enter {
+  animation: ow-ledger-enter 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/* M07: Neutral titanium-orange anticipation & dynamic --silence-ms dip */
 @keyframes ow-anticipation-pulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.03); }
 }
 
 @keyframes ow-pre-reveal-dip {
-  0% { transform: scale(1.03); }
-  100% { transform: scale(0.96); }
+  0% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(0.96); opacity: 0.88; }
 }
 
+.anim-anticipation {
+  animation: ow-anticipation-pulse 0.52s ease-in-out infinite;
+}
+
+.anim-silence-dip {
+  animation: ow-pre-reveal-dip var(--silence-ms, 110ms) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* M08: S2 5-tier CVD three-channel hover/focus shimmer (strictly pseudo-element opacity, 0 box-shadow anim) */
+.card-back-tile {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.card-back-shimmer {
+  pointer-events: none;
+  position: absolute;
+  inset: 6px;
+  border-radius: 10px;
+  opacity: 0;
+  transition: opacity 280ms ease-out;
+}
+
+.card-back-tile[data-shimmer-active="true"] .card-back-shimmer {
+  opacity: 0.72;
+}
+
+/* N: left/right 30% short thin bars (static) */
+.shimmer-N {
+  background:
+    linear-gradient(#8C95A0, #8C95A0) left center / 2px 30% no-repeat,
+    linear-gradient(#8C95A0, #8C95A0) right center / 2px 30% no-repeat;
+}
+
+/* R: top & bottom double bright sky-cyan ridges */
+.shimmer-R {
+  background:
+    linear-gradient(90deg, transparent 10%, #38BDF8 50%, transparent 90%) top center / 100% 3px no-repeat,
+    linear-gradient(90deg, transparent 10%, #38BDF8 50%, transparent 90%) bottom center / 100% 3px no-repeat;
+}
+
+/* SR: four-corner L surveyor brackets (1.6s gentle breath) */
+.shimmer-SR {
+  background:
+    linear-gradient(#A855F7, #A855F7) top left / 22px 2.5px no-repeat,
+    linear-gradient(#A855F7, #A855F7) top left / 2.5px 22px no-repeat,
+    linear-gradient(#A855F7, #A855F7) top right / 22px 2.5px no-repeat,
+    linear-gradient(#A855F7, #A855F7) top right / 2.5px 22px no-repeat,
+    linear-gradient(#A855F7, #A855F7) bottom left / 22px 2.5px no-repeat,
+    linear-gradient(#A855F7, #A855F7) bottom left / 2.5px 22px no-repeat,
+    linear-gradient(#A855F7, #A855F7) bottom right / 22px 2.5px no-repeat,
+    linear-gradient(#A855F7, #A855F7) bottom right / 2.5px 22px no-repeat;
+}
+
+@keyframes ow-shimmer-breath {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 0.88; }
+}
+
+.card-back-tile[data-shimmer-active="true"] .shimmer-SR {
+  animation: ow-shimmer-breath 1.6s ease-in-out infinite;
+}
+
+/* SSR: full double gold frame (1.2s breath) */
+.shimmer-SSR {
+  border: 2px solid #F59E0B;
+  outline: 1px solid rgba(245, 158, 11, 0.55);
+  outline-offset: -5px;
+}
+
+.card-back-tile[data-shimmer-active="true"] .shimmer-SSR {
+  animation: ow-shimmer-breath 1.2s ease-in-out infinite;
+}
+
+/* UR: full double prismatic frame + 45deg refraction band (1.0s pulse) */
+.shimmer-UR {
+  border: 2px solid #22D3EE;
+  background: linear-gradient(
+    135deg,
+    transparent 34%,
+    rgba(34, 211, 238, 0.35) 45%,
+    rgba(253, 224, 71, 0.42) 50%,
+    rgba(232, 121, 249, 0.35) 55%,
+    transparent 66%
+  );
+}
+
+.card-back-tile[data-shimmer-active="true"] .shimmer-UR {
+  animation: ow-shimmer-breath 1.0s ease-in-out infinite;
+}
+
+/* M09: Card flip reveal entry */
 @keyframes ow-card-enter {
   from {
     opacity: 0;
@@ -221,16 +511,191 @@ body {
   }
 }
 
-.anim-anticipation {
-  animation: ow-anticipation-pulse 0.52s ease-in-out infinite;
-}
-
-.anim-silence-dip {
-  animation: ow-pre-reveal-dip 0.14s ease-out forwards;
-}
-
 .anim-card-enter {
-  animation: ow-card-enter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ow-card-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* M10: Single diagonal foil blade sweep on SSR/UR reveal finale */
+@keyframes ow-foil-blade {
+  from {
+    opacity: 0.85;
+    transform: translate3d(-120%, -120%, 0) rotate(28deg);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(130%, 130%, 0) rotate(28deg);
+  }
+}
+
+.anim-foil-blade {
+  pointer-events: none;
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    90deg,
+    transparent 35%,
+    rgba(255, 253, 248, 0.55) 50%,
+    transparent 65%
+  );
+  animation: ow-foil-blade 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* M11: Honest 18% overload micro-tremor (<=1.5px on card body only) */
+@keyframes ow-overload-tremor {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-1.5px, 0.5px, 0); }
+  50% { transform: translate3d(1.5px, -0.5px, 0); }
+  75% { transform: translate3d(-1px, -0.5px, 0); }
+}
+
+.anim-overload-tremor {
+  animation: ow-overload-tremor 90ms linear infinite;
+}
+
+/* M12: Single-card 220% translate3d holo stage (ONLY for active spotlight / modal card, NEVER in 48-card grids!) */
+.card-holo-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  transform: perspective(900px) rotateX(calc(var(--ny, 0) * var(--tilt-deg, 8deg) * -1)) rotateY(calc(var(--nx, 0) * var(--tilt-deg, 8deg)));
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-holo-stage.is-tracking {
+  will-change: transform;
+  transition: none;
+}
+
+.card-holo-glare {
+  pointer-events: none;
+  position: absolute;
+  inset: -60%;
+  z-index: 25;
+  opacity: var(--glare-op, 0.24);
+  background: linear-gradient(
+    125deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.34) 44%,
+    rgba(207, 250, 254, 0.26) 50%,
+    rgba(250, 232, 255, 0.24) 56%,
+    transparent 70%
+  );
+  transform: translate3d(calc(var(--nx, 0) * -28%), calc(var(--ny, 0) * -24%), 0);
+}
+
+@keyframes ow-holo-first-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-34%, -28%, 0);
+  }
+  20% {
+    opacity: 0.38;
+  }
+  80% {
+    opacity: 0.34;
+  }
+  100% {
+    opacity: 0.16;
+    transform: translate3d(26%, 22%, 0);
+  }
+}
+
+.card-holo-glare.anim-first-sweep {
+  animation: ow-holo-first-sweep 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* M13: Ex-libris -3deg steel imprint stamp */
+@keyframes ow-imprint-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.42) rotate(-6deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-3deg);
+  }
+}
+
+.imprint-stamp {
+  transform: rotate(-3deg);
+}
+
+.anim-imprint-stamp {
+  animation: ow-imprint-stamp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* M14: Micro-Folio -5deg wax seal press */
+@keyframes ow-wax-seal {
+  0% {
+    opacity: 0;
+    transform: scale(0.22) rotate(-8deg);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.06) rotate(-8deg);
+  }
+  60% {
+    transform: scale(1.42) rotate(-8deg);
+  }
+  82% {
+    transform: scale(0.95) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-5deg);
+  }
+}
+
+.wax-seal-badge {
+  transform: rotate(-5deg);
+}
+
+.anim-wax-seal {
+  animation: ow-wax-seal 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* M15: 5v5 Roster cascade hop */
+@keyframes ow-roster-hop {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-5px) scale(1.035); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.anim-roster-hop {
+  animation: ow-roster-hop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* M16: Supply <45s 0.5Hz gentle pulse & <=5.0s Harrison reverse stripe sprint */
+@keyframes ow-supply-pulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+.anim-supply-pulse {
+  animation: ow-supply-pulse 2s ease-in-out infinite;
+}
+
+@keyframes ow-harrison-reverse {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-24px, 0, 0); }
+}
+
+.harrison-sprint-stripes {
+  position: absolute;
+  inset: 0 -24px 0 0;
+  background: repeating-linear-gradient(
+    -60deg,
+    rgba(255, 255, 255, 0.28) 0px,
+    rgba(255, 255, 255, 0.28) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  animation: ow-harrison-reverse 520ms linear infinite;
 }
 
 /* Modal scroll overflow gradient masks (U-P2-2) */
@@ -263,18 +728,76 @@ body {
   background: linear-gradient(to top, var(--bg-surface), rgba(255, 255, 255, 0));
 }
 
-/* Accessibility: honor prefers-reduced-motion */
+/* ==========================================================================
+ * V-F11 Vestibular-Safe Emotion-Preserving Reduced Motion
+ * (REMOVED destructive 0.01ms global wipe! Disables spatial displacement/tilt/spin,
+ *  preserves 140-260ms pure opacity & color/border revelation.)
+ * ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
   .anim-anticipation,
   .anim-silence-dip,
-  .anim-card-enter {
+  .anim-card-enter,
+  .anim-tear-rebound,
+  .anim-pack-recoil,
+  .anim-foil-blade,
+  .anim-overload-tremor,
+  .anim-roster-hop,
+  .anim-supply-pulse,
+  .harrison-sprint-stripes,
+  .card-holo-glare.anim-first-sweep,
+  .card-back-tile[data-shimmer-active="true"] .shimmer-SR,
+  .card-back-tile[data-shimmer-active="true"] .shimmer-SSR,
+  .card-back-tile[data-shimmer-active="true"] .shimmer-UR,
+  .animate-spin {
     animation: none !important;
   }
 
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+  .anim-ledger-enter,
+  .anim-imprint-stamp,
+  .anim-wax-seal {
+    animation: ow-rm-fade 180ms ease-out both !important;
   }
+
+  .card-holo-stage {
+    transform: none !important;
+    transition: opacity 180ms ease, border-color 180ms ease !important;
+  }
+
+  .card-holo-glare {
+    transform: none !important;
+  }
+
+  .pack-foil-card.is-pressing {
+    transform: none !important;
+  }
+}
+
+[data-reduced-motion="true"] .anim-anticipation,
+[data-reduced-motion="true"] .anim-silence-dip,
+[data-reduced-motion="true"] .anim-card-enter,
+[data-reduced-motion="true"] .anim-tear-rebound,
+[data-reduced-motion="true"] .anim-pack-recoil,
+[data-reduced-motion="true"] .anim-foil-blade,
+[data-reduced-motion="true"] .anim-overload-tremor,
+[data-reduced-motion="true"] .anim-roster-hop,
+[data-reduced-motion="true"] .anim-supply-pulse,
+[data-reduced-motion="true"] .harrison-sprint-stripes,
+[data-reduced-motion="true"] .card-holo-glare.anim-first-sweep,
+[data-reduced-motion="true"] .animate-spin {
+  animation: none !important;
+}
+
+[data-reduced-motion="true"] .card-holo-stage {
+  transform: none !important;
+}
+
+@keyframes ow-rm-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* Static SVG container fills cleanly */

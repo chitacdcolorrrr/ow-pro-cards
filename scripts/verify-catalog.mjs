@@ -12,6 +12,7 @@ const ROOT = path.resolve(__dirname, "..");
 
 const CATALOG_PATH = path.join(ROOT, "apps", "web", "public", "data", "catalog-v1.json");
 const SYNERGIES_PATH = path.join(ROOT, "apps", "web", "public", "data", "synergies-v1.json");
+const FOLIOS_PATH = path.join(ROOT, "apps", "web", "public", "data", "folios-v1.json");
 const PATTERNS_PATH = path.join(ROOT, "apps", "web", "src", "lib", "assets", "card-patterns.ts");
 const BRAND_ICONS_PATH = path.join(ROOT, "apps", "web", "src", "lib", "assets", "brand-icons.ts");
 const CORE_DIST_PATH = path.join(ROOT, "packages", "core", "dist", "index.js");
@@ -115,6 +116,7 @@ async function run() {
   // 1. Files exist & JSON valid
   assert(fs.existsSync(CATALOG_PATH), `Missing ${CATALOG_PATH}`);
   assert(fs.existsSync(SYNERGIES_PATH), `Missing ${SYNERGIES_PATH}`);
+  assert(fs.existsSync(FOLIOS_PATH), `Missing ${FOLIOS_PATH}`);
   assert(fs.existsSync(PATTERNS_PATH), `Missing ${PATTERNS_PATH}`);
   assert(fs.existsSync(BRAND_ICONS_PATH), `Missing ${BRAND_ICONS_PATH}`);
   if (failures.length) {
@@ -375,6 +377,34 @@ async function run() {
   ]) {
     assert(synById.has(reqSyn), `Missing required historical synergy ${reqSyn}`);
   }
+
+  // 7b. Verify lazy-loaded Micro-Folios shard (folios-v1.json: 30-40 folios, 3-5 cards each, 0 broken links, 2026 red line)
+  const foliosRaw = fs.readFileSync(FOLIOS_PATH, "utf8");
+  const foliosFile = JSON.parse(foliosRaw);
+  const folios = Array.isArray(foliosFile.folios) ? foliosFile.folios : [];
+  assert(foliosFile.schemaVersion === 1, "folios-v1.json schemaVersion must be 1");
+  assert(folios.length >= 30 && folios.length <= 40, `Micro-Folios count ${folios.length} out of [30, 40]`);
+  const folioIdSet = new Set();
+  let allSameCount = 0;
+  let allDiffCount = 0;
+  for (const f of folios) {
+    assert(!folioIdSet.has(f.id), `Duplicate folio id: ${f.id}`);
+    folioIdSet.add(f.id);
+    assert(f.kind === "all_same" || f.kind === "all_different", `Invalid folio kind on ${f.id}`);
+    if (f.kind === "all_same") allSameCount += 1;
+    if (f.kind === "all_different") allDiffCount += 1;
+    assert(Array.isArray(f.cardIds) && f.cardIds.length >= 3 && f.cardIds.length <= 5, `Folio ${f.id} cardIds count must be 3-5`);
+    assert(Array.isArray(f.slotLabels) && f.slotLabels.length === f.cardIds.length, `Folio ${f.id} slotLabels mismatch`);
+    assert(typeof f.curatorEssay === "string" && /[\u4e00-\u9fff]/.test(f.curatorEssay) && f.curatorEssay.length >= 25, `Folio ${f.id} missing Chinese curatorEssay`);
+    assert(!forbiddenUrlRe.test(f.curatorEssay) && !forbiddenUrlRe.test(f.title), `Forbidden URL/trademark string in folio ${f.id}`);
+    for (const cid of f.cardIds) {
+      assert(cardIdSet.has(cid), `Broken folio link: ${f.id} references missing cardId "${cid}"`);
+    }
+    if (f.id.includes("cr-2026")) {
+      assert(!f.cardIds.some((cid) => cid.startsWith("shu@")), `HISTORICAL RED LINE: 2026 CR folio ${f.id} must NOT include Shu!`);
+    }
+  }
+  assert(allSameCount >= 12 && allDiffCount >= 10, `Micro-Folios dual symmetry imbalanced: all_same=${allSameCount}, all_different=${allDiffCount}`);
 
   // 8. Verify SVG Assets (card-patterns.ts & brand-icons.ts)
   const patternsSource = fs.readFileSync(PATTERNS_PATH, "utf8");

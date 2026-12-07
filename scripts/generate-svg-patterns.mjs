@@ -18,15 +18,15 @@ const ICONS_OUT = path.join(OUT_DIR, "brand-icons.ts");
 const MAX_PATTERNS_BROTLI_BYTES = 18 * 1024; // 18,432 bytes hard gate
 const MAX_HQH_SVG_BYTES = 600; // < 600 bytes raw UTF-8 hard gate
 
-const r = (n) => Number(n.toFixed(1));
+const r = (n) => Number(n.toFixed(2));
 
 function wrapSvg(body) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420" fill="none" aria-hidden="true">${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">${body}</svg>`;
 }
 
-// Reusable architectural corner registration marks
+// Reusable architectural corner registration marks + Swiss drafting ruler ticks (V1-A / V-F6)
 const CORNERS =
-  `<path d="M12 24V12H24M276 12H288V24M12 396V408H24M276 408H288V396" stroke="var(--pat-ink,currentColor)" stroke-opacity=".22" stroke-width="1"/>`;
+  `<path d="M12 24V12H24M276 12H288V24M12 396V408H24M276 408H288V396M12 105H18M12 210H20M12 315H18M282 105H288M280 210H288M282 315H288" stroke="var(--pat-ink,currentColor)" stroke-opacity=".24" stroke-width="1"/>`;
 
 function buildPatterns() {
   const specs = [

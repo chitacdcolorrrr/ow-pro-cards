@@ -19,7 +19,7 @@ function walkFiles(dir: string): string[] {
   return out;
 }
 
-describe("Web frontend hygiene, CSP & privacy invariants", () => {
+describe("Web frontend hygiene, CSP, visual/audio red lines & privacy invariants", () => {
   it("has zero external font/CDN URLs, zero {@html}, and zero innerHTML across apps/web/src and index.html", () => {
     const files = [
       join(WEB_ROOT, "index.html"),
@@ -34,6 +34,80 @@ describe("Web frontend hygiene, CSP & privacy invariants", () => {
       expect(text, `${file} must not use Svelte {@html}`).not.toMatch(/\{@html\b/);
       expect(text, `${file} must not use innerHTML`).not.toMatch(/\.innerHTML\b/);
     }
+  });
+
+  it("enforces Dir2 V-F10/V-F12 & Dir3 CSP red lines statically across apps/web/src", () => {
+    const files = walkFiles(join(WEB_ROOT, "src"));
+    for (const file of files) {
+      const raw = readFileSync(file, "utf8");
+      // Strip HTML/JS/CSS comments so explanatory comments never false-positive
+      const text = raw
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/(^|\s)\/\/[^\n]*/g, "$1");
+      expect(text, `${file} must not use backdrop-blur`).not.toMatch(/backdrop-blur/);
+      expect(text, `${file} must not animate width via transition-[width]`).not.toMatch(
+        /transition-\[width\]/,
+      );
+      expect(text, `${file} must not animate progress bar style:width`).not.toMatch(
+        /style:width=/,
+      );
+      expect(text, `${file} must not use sub-11px text-[10px]`).not.toMatch(/text-\[10px\]/);
+      expect(text, `${file} must not use feTurbulence`).not.toMatch(/feTurbulence/i);
+      expect(text, `${file} must not use AudioWorklet/ScriptProcessor/<audio>`).not.toMatch(
+        /audioWorklet|createScriptProcessor|<audio\b|\.(mp3|wav|ogg)\b/i,
+      );
+      expect(text, `${file} must not use outdated Zeigarnik copy`).not.toMatch(/蔡格尼克/);
+      expect(text, `${file} must not use mix-blend-mode in card surfaces`).not.toMatch(
+        /mix-blend-/,
+      );
+    }
+
+    const headers = readFileSync(join(WEB_ROOT, "public/_headers"), "utf8");
+    expect(headers).toContain("script-src 'self'");
+    expect(headers).toContain("worker-src 'none'");
+    expect(headers).toContain("font-src 'self'");
+  });
+
+  it("enforces 100% .hit-target coverage across every <button> in Svelte sources (V-F10)", () => {
+    const svelteFiles = walkFiles(join(WEB_ROOT, "src")).filter((f) =>
+      f.endsWith(".svelte"),
+    );
+    const missing: string[] = [];
+    for (const file of svelteFiles) {
+      const text = readFileSync(file, "utf8");
+      let idx = 0;
+      while ((idx = text.indexOf("<button", idx)) !== -1) {
+        // Walk forward tracking Svelte {...} brace depth and quotes to find true closing '>'
+        let depth = 0;
+        let quote: string | null = null;
+        let end = idx + 7;
+        for (; end < text.length; end++) {
+          const ch = text[end]!;
+          if (quote) {
+            if (ch === "\\" && end + 1 < text.length) {
+              end += 1;
+              continue;
+            }
+            if (ch === quote) quote = null;
+            continue;
+          }
+          if (ch === '"' || ch === "'" || ch === "`") {
+            quote = ch;
+            continue;
+          }
+          if (ch === "{") depth += 1;
+          else if (ch === "}") depth = Math.max(0, depth - 1);
+          else if (ch === ">" && depth === 0) break;
+        }
+        const tag = text.slice(idx, end + 1);
+        if (!tag.includes("hit-target")) {
+          missing.push(`${file}: ${tag.slice(0, 140).replace(/\s+/g, " ")}`);
+        }
+        idx = end + 1;
+      }
+    }
+    expect(missing, `Buttons missing .hit-target:\n${missing.join("\n")}`).toEqual([]);
   });
 
   it("keeps all portfolio return links to tnyh0330.com same-tab (no target=_blank)", () => {
