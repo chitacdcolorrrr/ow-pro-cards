@@ -14,6 +14,7 @@
     type PackDefinition,
   } from "@ow-pro-cards/core";
   import { PACK_VISUAL_META, formatCountdownMs } from "../format.js";
+  import PackFoilGraphic from "../components/PackFoilGraphic.svelte";
   import { appStore } from "../store.svelte.js";
 
   const committed = $derived(appStore.committed);
@@ -88,25 +89,34 @@
 
 <section class="mx-auto flex w-full max-w-[1080px] flex-col gap-4 px-3 py-4 sm:px-4 sm:py-5">
   <!-- Header summary -->
-  <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-4 shadow-sm">
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#181B20]/12 bg-[#FFFFFF] p-4 shadow-2xs">
     <div>
-      <span class="font-mono-num text-[11px] font-bold tracking-wider text-[#B84400]">
-        SUPPLY STATION &amp; DUST FORGE
-      </span>
-      <h1 class="text-lg font-extrabold text-[#181B20]">双层补给站（6 选 2）与粉尘 / 虹晶锻造</h1>
-      <p class="text-xs text-[#474D57]">
-        每 15 分钟补充 1 张刷新券（上限 {maxStacks} 张，速判 -3m / 封册·评语·新羁绊 -1m）；满券后无缝转入休整旅馆包裹池。
+      <h1 class="text-lg font-extrabold text-[#181B20]">补给站与锻造</h1>
+      <p class="mt-0.5 text-xs text-[#555C66]">
+        每 15 分钟补 1 券（上限 {maxStacks}），满券后自动转入休整池
       </p>
     </div>
-    <div class="flex items-center gap-3 font-mono-num text-xs">
-      <div class="rounded-lg bg-[#F5F2EB] px-3 py-1.5">
+    <div class="flex flex-wrap items-center gap-2 font-mono-num text-xs">
+      <div class="rounded-full bg-[#F3EFE6] px-3 py-1.5">
         <span class="text-[#555C66]">粉尘</span>
-        <strong class="ml-1 text-sm text-[#181B20]">{committed.dust}</strong>
+        <strong class="ml-1 text-[#181B20]">{committed.dust}</strong>
       </div>
-      <div class="rounded-lg bg-[#FEF3C7] px-3 py-1.5">
-        <span class="text-[#9A4D00]">UR 虹晶</span>
-        <strong class="ml-1 text-sm text-[#181B20]">{committed.prisms}</strong>
+      <div class="rounded-full bg-[#FEF3C7] px-3 py-1.5">
+        <span class="text-[#9A4D00]">虹晶</span>
+        <strong class="ml-1 text-[#181B20]">{committed.prisms}</strong>
       </div>
+      {#if appStore.features.scoutingBlitzEnabled}
+        <button
+          type="button"
+          onclick={() => {
+            appStore.navigate("/");
+            appStore.startScoutingBlitz();
+          }}
+          class="hit-target rounded-full bg-[#181B20] px-3.5 py-1.5 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
+        >
+          球探快闪赚包
+        </button>
+      {/if}
     </div>
   </div>
 
@@ -255,51 +265,56 @@
               aria-hidden="true"
             ></span>
 
-            <div class="pt-1">
-              <div class="flex items-center justify-between gap-1 font-mono-num text-[11px] text-[#555C66]">
-                <span>货架 #{idx + 1} · 库存 ×{owned}</span>
-                {#if !isPicked}
-                  <button
-                    type="button"
-                    onclick={() => appStore.toggleSupplyPin(idx)}
-                    aria-pressed={isPinned}
-                    aria-label={isPinned ? `已留门：解除货架 #${idx + 1} 留门锁` : `留门：免费锁定货架 #${idx + 1}`}
-                    title="免费留门锁（最多 1 格，刷新货架时原位保留，不冻其余 5 格）"
-                    class={`hit-target inline-flex items-center gap-0.5 rounded-md border px-2 py-0.5 font-mono-num text-[11px] font-bold transition ${
-                      isPinned
-                        ? "border-[#B84400] bg-[#B84400] text-[#FFFFFF]"
-                        : "border-[#181B20]/18 bg-[#FFFFFF] text-[#474D57] hover:border-[#B84400]"
+            <div class="flex items-start gap-3 pt-1">
+              {#if pack}
+                <div class="shrink-0">
+                  <PackFoilGraphic {pack} size="shelf" count={owned} {odds} />
+                </div>
+              {/if}
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-1 font-mono-num text-[11px] text-[#555C66]">
+                  <span>#{idx + 1} · 库存 ×{owned}</span>
+                  {#if !isPicked}
+                    <button
+                      type="button"
+                      onclick={() => appStore.toggleSupplyPin(idx)}
+                      aria-pressed={isPinned}
+                      aria-label={isPinned ? `已留门：解除货架 #${idx + 1} 留门锁` : `留门：免费锁定货架 #${idx + 1}`}
+                      title="免费留门锁（最多 1 格，刷新货架时原位保留）"
+                      class={`hit-target inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 font-mono-num text-[11px] font-bold transition ${
+                        isPinned
+                          ? "border-[#B84400] bg-[#B84400] text-[#FFFFFF]"
+                          : "border-[#181B20]/18 bg-[#FFFFFF] text-[#474D57] hover:border-[#B84400]"
+                      }`}
+                    >
+                      <span>{isPinned ? "已留门" : "留门"}</span>
+                    </button>
+                  {/if}
+                </div>
+
+                <p class="mt-1 text-sm font-bold text-[#181B20]">{pack?.name ?? packId}</p>
+
+                {#if hint}
+                  <p
+                    class={`mt-1 truncate font-mono-num text-[11px] font-semibold ${
+                      hint.kind === "wishlist" || hint.kind === "folio_gap"
+                        ? "text-[#AD3F00]"
+                        : hint.kind === "roster_gap"
+                          ? "text-[#047857]"
+                          : "text-[#474D57]"
                     }`}
                   >
-                    <span aria-hidden="true">📌</span>
-                    <span>{isPinned ? "已留门" : "留门"}</span>
-                  </button>
+                    {hint.text}
+                  </p>
+                {/if}
+
+                {#if odds?.urPoolPolicy === "cap_ssr"}
+                  <p class="mt-1.5 inline-block rounded bg-[#FEF3C7] px-2 py-0.5 font-mono-num text-[11px] font-bold text-[#9A4D00]">
+                    SSR 封顶池 · 不涨 UR 保底
+                  </p>
                 {/if}
               </div>
-
-              <p class="mt-1 text-sm font-bold text-[#181B20]">{pack?.name ?? packId}</p>
-
-              <!-- Single-line local collection semantic anchor (S4) -->
-              {#if hint}
-                <p
-                  class={`mt-1 truncate font-mono-num text-[11px] font-semibold ${
-                    hint.kind === "wishlist" || hint.kind === "folio_gap"
-                      ? "text-[#AD3F00]"
-                      : hint.kind === "roster_gap"
-                        ? "text-[#047857]"
-                        : "text-[#474D57]"
-                  }`}
-                >
-                  {hint.text}
-                </p>
-              {/if}
-
-              <!-- Pre-pick high-contrast cap_ssr notice capsule (#FEF3C7/#9A4D00) -->
-              {#if odds?.urPoolPolicy === "cap_ssr"}
-                <p class="mt-1.5 inline-block rounded bg-[#FEF3C7] px-2 py-0.5 font-mono-num text-[11px] font-bold text-[#9A4D00]">
-                  SSR 封顶池 · 本包不涨 UR 保底
-                </p>
-              {/if}
             </div>
 
             {#if isPicked}

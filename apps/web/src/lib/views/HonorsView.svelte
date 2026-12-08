@@ -63,14 +63,11 @@
   {#if isLabTab}
     <div class="rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-4 shadow-sm sm:p-5">
       <div class="mb-4 border-b border-[#181B20]/10 pb-3">
-        <span class="font-mono-num text-[11px] font-bold tracking-wider text-[#B84400]">
-          GLASS-BOX BEHAVIORAL PSYCHOLOGY LAB · V2.0
-        </span>
-        <h1 class="mt-0.5 text-lg font-extrabold text-[#181B20]">
-          实时遥测透明面板 · 三域随机性画像与实验沙盒
+        <h1 class="text-lg font-extrabold text-[#181B20]">
+          实时遥测透明面板与行为实验室
         </h1>
         <p class="mt-0.5 text-xs text-[#474D57]">
-          开放式玻璃盒研究架构：实时检查所有上报载荷、检验零第三方追踪，并在解锁后体验 Exp 2 / Exp 3 实验组对比与奥夫相金娜行为恢复机制说明。
+          检查所有匿名上报载荷与零第三方追踪，解锁后可自由体验实验分组对比。
         </p>
       </div>
       <TelemetryInspectorBody

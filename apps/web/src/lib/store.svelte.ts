@@ -909,32 +909,9 @@ export class AppStore {
   }
 
   private scheduleAutoFlipIfApplicable(): void {
+    // One-card-at-a-time Spotlight pacing: never auto-rush past cards the user hasn't inspected yet.
+    // User taps the card back, "下一张", or Space to flip each card deliberately at their own rhythm.
     if (this.fsm.state !== "REVEALING" || !this.fsm.batch || this.activeSlowRoll) return;
-    const nextIdx = this.fsm.batch.highlightIndices.find(
-      (idx) => !this.fsm.revealedMask[idx],
-    );
-    if (nextIdx === undefined) return;
-    const rec = this.fsm.batch.cards[nextIdx];
-    if (!rec) return;
-
-    const fast = this.committed.preferences.fastMode;
-    const shouldAuto =
-      rec.card.rarity === "N" ||
-      rec.card.rarity === "R" ||
-      (fast && rec.card.rarity === "SR");
-
-    if (shouldAuto) {
-      const delay = this.isReducedMotion() ? 60 : fast ? 90 : 280;
-      this.packEffects.schedule(() => {
-        if (
-          this.fsm.state === "REVEALING" &&
-          !this.fsm.revealedMask[nextIdx] &&
-          !this.activeSlowRoll
-        ) {
-          this.flipFocusCard(nextIdx, false);
-        }
-      }, delay);
-    }
   }
 
   /** Cancel an in-flight slow-roll/overload animation immediately and finalize that card (0ms skip). */

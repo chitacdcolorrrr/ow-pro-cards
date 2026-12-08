@@ -107,6 +107,24 @@
       <div class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
           <div>
+            <p class="font-bold text-[#181B20]">极速开包模式 (F)</p>
+            <p class="text-[11px] text-[#555C66]">压缩过渡时长，连开节奏更轻快</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.fastMode}
+            onclick={() => appStore.toggleFastMode()}
+            class={`hit-target shrink-0 rounded-full px-3 py-1 font-mono-num text-[11px] font-bold ${
+              prefs.fastMode ? "bg-[#B84400] text-[#FFFFFF]" : "bg-[#EAE5DA] text-[#474D57]"
+            }`}
+          >
+            {prefs.fastMode ? "开启" : "关闭"}
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
+          <div>
             <p class="font-bold text-[#181B20]">SSR/UR 电竞慢推揭晓</p>
             <p class="text-[11px] text-[#555C66]">品味 800ms 三阶（任意点击可 0ms 跳过）</p>
           </div>
@@ -318,6 +336,46 @@
             </button>
           </div>
         {/if}
+      </div>
+    </div>
+
+    <!-- 4. About, Glass-Box Telemetry & Legal Notice (moved cleanly off homepage tabletop) -->
+    <div class="rounded-xl border border-[#181B20]/14 bg-[#F3EFE6] p-3.5 text-xs text-[#474D57]">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-bold text-[#181B20]">4. 关于项目、遥测透明面板与声明</h3>
+        <button
+          type="button"
+          onclick={() => appStore.openModal({ kind: "inspector" })}
+          class="hit-target rounded-full bg-[#181B20] px-3.5 py-1.5 text-[11px] font-bold text-[#F5F2EB] hover:bg-[#B84400]"
+        >
+          打开实时遥测透明面板
+        </button>
+      </div>
+      <p class="mt-2 leading-relaxed">
+        本应用为独立个人作品集项目与零付费行为心理学模拟器，与暴雪娱乐（Blizzard Entertainment）或 Overwatch Esports 无官方从属关系。选手履历参考
+        <a
+          href="https://liquipedia.net/overwatch/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="font-semibold text-[#181B20] underline"
+        >
+          Liquipedia Overwatch Wiki
+        </a>
+        （CC BY-SA 3.0）；卡面等高线纹样、评分、策展评语与程序化音效均为原创。
+      </p>
+      <p class="mt-1.5 font-mono-num text-[11px] text-[#555C66]">
+        快捷键：Space 拆/翻/继续 · S 跳过 · Q 终极选秀 · M 静音 · F 极速 · ←/→ 切包
+      </p>
+      <div class="mt-2 flex flex-wrap gap-3 text-[11px]">
+        <a
+          href="https://tnyh0330.com/projects/ow-cards/"
+          class="font-semibold text-[#B84400] underline"
+        >
+          项目展签 · tnyh0330.com/projects/ow-cards/
+        </a>
+        <a href="https://tnyh0330.com/" class="font-semibold text-[#474D57] underline">
+          hqh 作品集首页
+        </a>
       </div>
     </div>
   </div>
