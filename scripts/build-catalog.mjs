@@ -16,6 +16,10 @@ import { CURATED_OWL } from "../data-src/curated-owl.mjs";
 import { CURATED_OWCS } from "../data-src/curated-owcs.mjs";
 import { CURATED_OWWC } from "../data-src/curated-owwc.mjs";
 import { CAREER_CARDS } from "../data-src/career-cards.mjs";
+import { CATALOG_I18N_EN } from "../data-src/i18n/catalog-en.mjs";
+import { CATALOG_I18N_ES } from "../data-src/i18n/catalog-es.mjs";
+import { FOLIOS_I18N_EN } from "../data-src/i18n/folios-en.mjs";
+import { FOLIOS_I18N_ES } from "../data-src/i18n/folios-es.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -25,6 +29,7 @@ const SYNERGIES_OUT = path.join(OUT_DIR, "synergies-v1.json");
 const FOLIOS_OUT = path.join(OUT_DIR, "folios-v1.json");
 
 const MAX_CATALOG_BROTLI_BYTES = 20 * 1024; // 20,480 bytes hard gate
+const MAX_SIDECAR_BROTLI_BYTES = 12 * 1024; // 12,288 bytes per i18n sidecar hard gate
 
 const REGIONS = ["KR", "NA", "EMEA", "CN", "APAC"];
 const ERAS = ["APEX", "OWL", "OWCS", "OWWC"];
@@ -58,14 +63,126 @@ function makeInterner() {
   };
 }
 
+function compressBrotli(buf) {
+  return zlib.brotliCompressSync(buf, {
+    params: {
+      [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+      [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+    },
+  });
+}
+
+function buildCatalogSidecar(locale, source, curatedCards, synergies) {
+  if (!source || typeof source.cards !== "object" || typeof source.synergies !== "object") {
+    throw new Error(`Invalid catalog i18n source for locale "${locale}"`);
+  }
+  const curatedIds = new Set(curatedCards.map((c) => c.id));
+  for (const cid of Object.keys(source.cards)) {
+    if (!curatedIds.has(cid)) {
+      throw new Error(`Unknown/non-curated card id "${cid}" in catalog-i18n-${locale}`);
+    }
+  }
+  const cards = {};
+  for (const card of curatedCards) {
+    const entry = source.cards[card.id];
+    if (!entry) {
+      throw new Error(`Missing curated card "${card.id}" in catalog-i18n-${locale}`);
+    }
+    const baseHonorsLen = Array.isArray(card.honors) ? card.honors.length : 0;
+    const out = {};
+    if (baseHonorsLen > 0) {
+      if (!Array.isArray(entry.honors) || entry.honors.length !== baseHonorsLen) {
+        throw new Error(
+          `Honors length mismatch on "${card.id}" in catalog-i18n-${locale}: expected ${baseHonorsLen}, got ${entry.honors?.length}`
+        );
+      }
+      out.honors = entry.honors;
+    }
+    if (card.scoutNote) {
+      if (typeof entry.scoutNote !== "string" || entry.scoutNote.trim().length === 0) {
+        throw new Error(`Missing scoutNote on "${card.id}" in catalog-i18n-${locale}`);
+      }
+      out.scoutNote = entry.scoutNote;
+    } else if (entry.scoutNote !== undefined && entry.scoutNote !== null) {
+      throw new Error(`Unexpected scoutNote on "${card.id}" in catalog-i18n-${locale}`);
+    }
+    cards[card.id] = out;
+  }
+
+  const synergyIds = new Set(synergies.map((s) => s.id));
+  for (const sid of Object.keys(source.synergies)) {
+    if (!synergyIds.has(sid)) {
+      throw new Error(`Unknown synergy id "${sid}" in catalog-i18n-${locale}`);
+    }
+  }
+  const localizedSynergies = {};
+  for (const syn of synergies) {
+    const entry = source.synergies[syn.id];
+    if (!entry || typeof entry.name !== "string" || typeof entry.description !== "string") {
+      throw new Error(`Missing/invalid synergy "${syn.id}" in catalog-i18n-${locale}`);
+    }
+    localizedSynergies[syn.id] = {
+      name: entry.name,
+      description: entry.description,
+    };
+  }
+
+  return {
+    schemaVersion: 1,
+    locale,
+    cards,
+    synergies: localizedSynergies,
+  };
+}
+
+function buildFoliosSidecar(locale, source, folios) {
+  if (!source || typeof source.folios !== "object") {
+    throw new Error(`Invalid folios i18n source for locale "${locale}"`);
+  }
+  const folioIds = new Set(folios.map((f) => f.id));
+  for (const fid of Object.keys(source.folios)) {
+    if (!folioIds.has(fid)) {
+      throw new Error(`Unknown folio id "${fid}" in folios-i18n-${locale}`);
+    }
+  }
+  const localizedFolios = {};
+  for (const folio of folios) {
+    const entry = source.folios[folio.id];
+    if (!entry) {
+      throw new Error(`Missing folio "${folio.id}" in folios-i18n-${locale}`);
+    }
+    if (
+      typeof entry.title !== "string" ||
+      typeof entry.subtitle !== "string" ||
+      typeof entry.curatorEssay !== "string" ||
+      !Array.isArray(entry.slotLabels) ||
+      entry.slotLabels.length !== folio.cardIds.length
+    ) {
+      throw new Error(`Invalid/mismatched folio "${folio.id}" in folios-i18n-${locale}`);
+    }
+    localizedFolios[folio.id] = {
+      title: entry.title,
+      subtitle: entry.subtitle,
+      slotLabels: entry.slotLabels,
+      curatorEssay: entry.curatorEssay,
+    };
+  }
+
+  return {
+    schemaVersion: 1,
+    locale,
+    folios: localizedFolios,
+  };
+}
+
 function build() {
-  const allCards = [
+  const curatedCards = [
     ...CURATED_APEX,
     ...CURATED_OWL,
     ...CURATED_OWCS,
     ...CURATED_OWWC,
-    ...CAREER_CARDS,
   ];
+  const allCards = [...curatedCards, ...CAREER_CARDS];
 
   // Validate team & synergy references during compilation
   const synergyIdSet = new Set(SYNERGIES.map((s) => s.id));
@@ -280,29 +397,14 @@ function build() {
   const foliosJson = JSON.stringify(foliosPayload);
 
   const catalogBuf = Buffer.from(catalogJson, "utf8");
-  const catalogBrotli = zlib.brotliCompressSync(catalogBuf, {
-    params: {
-      [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
-      [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
-    },
-  });
+  const catalogBrotli = compressBrotli(catalogBuf);
   const catalogGzip = zlib.gzipSync(catalogBuf, { level: 9 });
 
   const synergiesBuf = Buffer.from(synergiesJson, "utf8");
-  const synergiesBrotli = zlib.brotliCompressSync(synergiesBuf, {
-    params: {
-      [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
-      [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
-    },
-  });
+  const synergiesBrotli = compressBrotli(synergiesBuf);
 
   const foliosBuf = Buffer.from(foliosJson, "utf8");
-  const foliosBrotli = zlib.brotliCompressSync(foliosBuf, {
-    params: {
-      [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
-      [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
-    },
-  });
+  const foliosBrotli = compressBrotli(foliosBuf);
 
   if (catalogBrotli.length > MAX_CATALOG_BROTLI_BYTES) {
     throw new Error(
@@ -310,22 +412,60 @@ function build() {
     );
   }
 
+  // Compile & budget-check i18n sidecars (en / es)
+  const sidecars = [
+    {
+      filename: "catalog-i18n-en-v1.json",
+      payload: buildCatalogSidecar("en", CATALOG_I18N_EN, curatedCards, SYNERGIES),
+    },
+    {
+      filename: "catalog-i18n-es-v1.json",
+      payload: buildCatalogSidecar("es", CATALOG_I18N_ES, curatedCards, SYNERGIES),
+    },
+    {
+      filename: "folios-i18n-en-v1.json",
+      payload: buildFoliosSidecar("en", FOLIOS_I18N_EN, MICRO_FOLIOS),
+    },
+    {
+      filename: "folios-i18n-es-v1.json",
+      payload: buildFoliosSidecar("es", FOLIOS_I18N_ES, MICRO_FOLIOS),
+    },
+  ].map((item) => {
+    const json = JSON.stringify(item.payload);
+    const buf = Buffer.from(json, "utf8");
+    const brotli = compressBrotli(buf);
+    if (brotli.length > MAX_SIDECAR_BROTLI_BYTES) {
+      throw new Error(
+        `[BUDGET EXCEEDED] ${item.filename} Brotli size ${brotli.length} B > limit ${MAX_SIDECAR_BROTLI_BYTES} B (12 KB)`
+      );
+    }
+    return { ...item, json, rawBytes: buf.length, brotliBytes: brotli.length };
+  });
+
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(CATALOG_OUT, catalogJson, "utf8");
   fs.writeFileSync(SYNERGIES_OUT, synergiesJson, "utf8");
   fs.writeFileSync(FOLIOS_OUT, foliosJson, "utf8");
+  for (const sc of sidecars) {
+    fs.writeFileSync(path.join(OUT_DIR, sc.filename), sc.json, "utf8");
+  }
 
   console.log(`[build-catalog] OK`);
   console.log(`  Cards: ${rows.length} | Synergies: ${SYNERGIES.length} | Folios: ${MICRO_FOLIOS.length} | Teams: ${teamInterner.list.length} | Heroes: ${heroInterner.list.length}`);
   console.log(
-    `  catalog-v1.json   raw=${catalogBuf.length} B (${(catalogBuf.length / 1024).toFixed(2)} KB) | gzip=${catalogGzip.length} B | brotli=${catalogBrotli.length} B (${(catalogBrotli.length / 1024).toFixed(2)} KB <= 20.00 KB)`
+    `  catalog-v1.json          raw=${catalogBuf.length} B (${(catalogBuf.length / 1024).toFixed(2)} KB) | gzip=${catalogGzip.length} B | brotli=${catalogBrotli.length} B (${(catalogBrotli.length / 1024).toFixed(2)} KB <= 20.00 KB)`
   );
   console.log(
-    `  synergies-v1.json raw=${synergiesBuf.length} B (${(synergiesBuf.length / 1024).toFixed(2)} KB) | brotli=${synergiesBrotli.length} B (${(synergiesBrotli.length / 1024).toFixed(2)} KB)`
+    `  synergies-v1.json        raw=${synergiesBuf.length} B (${(synergiesBuf.length / 1024).toFixed(2)} KB) | brotli=${synergiesBrotli.length} B (${(synergiesBrotli.length / 1024).toFixed(2)} KB)`
   );
   console.log(
-    `  folios-v1.json    raw=${foliosBuf.length} B (${(foliosBuf.length / 1024).toFixed(2)} KB) | brotli=${foliosBrotli.length} B (${(foliosBrotli.length / 1024).toFixed(2)} KB)`
+    `  folios-v1.json           raw=${foliosBuf.length} B (${(foliosBuf.length / 1024).toFixed(2)} KB) | brotli=${foliosBrotli.length} B (${(foliosBrotli.length / 1024).toFixed(2)} KB)`
   );
+  for (const sc of sidecars) {
+    console.log(
+      `  ${sc.filename.padEnd(24)} raw=${sc.rawBytes} B (${(sc.rawBytes / 1024).toFixed(2)} KB) | brotli=${sc.brotliBytes} B (${(sc.brotliBytes / 1024).toFixed(2)} KB <= 12.00 KB)`
+    );
+  }
 }
 
 build();

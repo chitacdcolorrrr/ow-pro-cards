@@ -1,7 +1,8 @@
 <script lang="ts">
   import { STATIC_TROPHY_DEFINITIONS } from "@ow-pro-cards/core";
   import TelemetryInspectorBody from "../components/TelemetryInspectorBody.svelte";
-  import { getAccessibleBadgePair } from "../format.js";
+  import { formatTrophy, getAccessibleBadgePair } from "../format.js";
+  import { TEST_IDS, i18n } from "../i18n/index.svelte.js";
   import { appStore } from "../store.svelte.js";
 
   const catalog = $derived(appStore.catalog);
@@ -33,6 +34,7 @@
       <div class="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
+          data-testid={TEST_IDS.honorsTabMain}
           onclick={() => appStore.navigate("/honors")}
           aria-current={!isLabTab ? "page" : undefined}
           class={`hit-target rounded-lg px-3.5 py-2 text-xs font-bold transition ${
@@ -41,10 +43,11 @@
               : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
           }`}
         >
-          王朝羁绊与荣誉 ({unlockedTrophyCount}/{STATIC_TROPHY_DEFINITIONS.length})
+          {i18n.m.honors.tabHonors(unlockedTrophyCount, STATIC_TROPHY_DEFINITIONS.length)}
         </button>
         <button
           type="button"
+          data-testid={TEST_IDS.honorsTabLab}
           onclick={() => appStore.navigate("/honors/lab")}
           aria-current={isLabTab ? "page" : undefined}
           class={`hit-target rounded-lg px-3.5 py-2 text-xs font-bold transition ${
@@ -53,19 +56,22 @@
               : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
           }`}
         >
-          实验检视
+          {i18n.m.honors.tabLab}
         </button>
       </div>
     {:else}
       <div class="flex items-center gap-2">
-        <span class="rounded-lg bg-[#181B20] px-3 py-1.5 text-xs font-bold text-[#F5F2EB]">
-          王朝羁绊与荣誉 ({unlockedTrophyCount}/{STATIC_TROPHY_DEFINITIONS.length})
+        <span
+          data-testid={TEST_IDS.honorsTabMain}
+          class="rounded-lg bg-[#181B20] px-3 py-1.5 text-xs font-bold text-[#F5F2EB]"
+        >
+          {i18n.m.honors.tabHonors(unlockedTrophyCount, STATIC_TROPHY_DEFINITIONS.length)}
         </span>
       </div>
     {/if}
 
     <span class="font-mono-num text-xs text-[#474D57]">
-      累计开包 <strong class="text-[#181B20]">{committed.totalPacksOpened}</strong> · 抽卡 <strong class="text-[#181B20]">{committed.totalCardsDrawn}</strong>
+      {i18n.m.honors.totalSummary(committed.totalPacksOpened, committed.totalCardsDrawn)}
     </span>
   </div>
 
@@ -73,10 +79,10 @@
     <div class="rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-4 shadow-sm sm:p-5">
       <div class="mb-4 border-b border-[#181B20]/10 pb-3">
         <h1 class="text-lg font-extrabold text-[#181B20]">
-          实时遥测透明面板与行为实验室
+          {i18n.m.honors.labHeading}
         </h1>
         <p class="mt-0.5 text-xs text-[#474D57]">
-          检查所有匿名上报载荷与零第三方追踪，解锁后可自由体验实验分组对比。
+          {i18n.m.honors.labSubtitle}
         </p>
       </div>
       <TelemetryInspectorBody
@@ -86,14 +92,15 @@
   {:else}
     <!-- 12 Static Honest Trophies -->
     <div class="rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-4 shadow-sm">
-      <h1 class="text-base font-bold text-[#181B20]">诚实荣誉奖杯（零死锁 · 零刷榜漏洞）</h1>
+      <h1 class="text-base font-bold text-[#181B20]">{i18n.m.honors.trophiesHeading}</h1>
       <p class="mt-0.5 text-xs text-[#474D57]">
-        非酋奖杯上限设为 24 连（严格低于 25 抽硬保底），欧气连胜仅统计标准池（精英/保底选秀包不计入）。
+        {i18n.m.honors.trophiesSubtitle}
       </p>
 
       <div class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {#each STATIC_TROPHY_DEFINITIONS as trophy (trophy.id)}
           {@const unlockedAt = committed.trophies[trophy.id]}
+          {@const trophyCopy = formatTrophy(trophy.id, trophy.name, trophy.description)}
           <div
             class={`flex flex-col justify-between rounded-xl border p-3 ${
               unlockedAt !== undefined
@@ -103,7 +110,7 @@
           >
             <div>
               <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-bold text-[#181B20]">{trophy.name}</h2>
+                <h2 class="text-sm font-bold text-[#181B20]">{trophyCopy.name}</h2>
                 <span
                   class={`rounded-full px-2 py-0.5 font-mono-num text-[11px] font-bold ${
                     unlockedAt !== undefined
@@ -111,18 +118,20 @@
                       : "bg-[#EAE5DA] text-[#474D57]"
                   }`}
                 >
-                  {unlockedAt !== undefined ? "已达成" : "未解锁"}
+                  {unlockedAt !== undefined
+                    ? i18n.m.honors.trophyUnlocked
+                    : i18n.m.honors.trophyLocked}
                 </span>
               </div>
-              <p class="mt-1 text-xs text-[#474D57]">{trophy.description}</p>
+              <p class="mt-1 text-xs text-[#474D57]">{trophyCopy.description}</p>
             </div>
             {#if trophy.category === "unlucky"}
               <p class="mt-2 font-mono-num text-[11px] text-[#555C66]">
-                历史最长连续未出 SR+：{committed.pity.maxStandardNoSrStreak} 张
+                {i18n.m.honors.maxNoSrStreak(committed.pity.maxStandardNoSrStreak)}
               </p>
             {:else if trophy.category === "lucky" && trophy.id !== "double_gold_batch"}
               <p class="mt-2 font-mono-num text-[11px] text-[#555C66]">
-                标准池历史最长 SR+ 连胜：{committed.pity.maxStandardLuckStreak} 连
+                {i18n.m.honors.maxLuckStreak(committed.pity.maxStandardLuckStreak)}
               </p>
             {/if}
           </div>
@@ -134,7 +143,7 @@
     {#if catalog}
       <div class="rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-4 shadow-sm">
         <h2 class="text-base font-bold text-[#181B20]">
-          24 组历史王朝与国家队羁绊（点击跳转图鉴筛选）
+          {i18n.m.honors.synergiesHeading(catalog.synergies.length)}
         </h2>
         <div class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {#each catalog.synergies as bond (bond.id)}
@@ -157,7 +166,7 @@
                     {bond.badgeCode}
                   </span>
                   <span class="font-mono-num text-xs font-bold text-[#181B20]">
-                    {ownedMembers} / {bond.minMembers} 人{complete ? " ✓" : ""}
+                    {i18n.m.honors.synergyProgress(ownedMembers, bond.minMembers, complete)}
                   </span>
                 </div>
                 <h3 class="mt-1.5 text-sm font-bold text-[#181B20]">{bond.name}</h3>
@@ -169,7 +178,7 @@
                 onclick={() => appStore.jumpToBinderSynergy(bond.id)}
                 class="hit-target rounded-lg border border-[#181B20]/18 bg-[#FFFFFF] py-1.5 text-xs font-semibold text-[#181B20] hover:border-[#B84400] hover:text-[#B84400]"
               >
-                在图鉴中查看成员 ({bond.playerIds.length})
+                {i18n.m.honors.viewSynergyInBinder(bond.playerIds.length)}
               </button>
             </div>
           {/each}

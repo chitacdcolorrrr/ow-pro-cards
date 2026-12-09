@@ -6,7 +6,17 @@
     getPrimaryHeroMaskUrl,
     getV5TierTokens,
   } from "../card-v5.js";
-  import { EDITION_LABELS, RARITY_META } from "../format.js";
+  import {
+    EDITION_LABELS,
+    RARITY_META,
+    formatCatalogSerial,
+    formatImprintLabel,
+    formatRoleBadge,
+    formatSeasonLabel,
+    formatSubRole,
+    formatTeamName,
+  } from "../format.js";
+  import { i18n } from "../i18n/index.svelte.js";
   import { appStore } from "../store.svelte.js";
   import CardStarSeaSvg from "./CardStarSeaSvg.svelte";
 
@@ -48,20 +58,23 @@
   const serialLabel = $derived.by(() => {
     const total = catalogTotal ?? appStore.catalog?.cards.length ?? 336;
     if (catalogIndex !== undefined && catalogIndex >= 0) {
-      return `NO. ${String(catalogIndex + 1).padStart(3, "0")} / ${total}`;
+      return formatCatalogSerial(catalogIndex, total);
     }
     const all = appStore.catalog?.cards;
     if (all && all.length > 0) {
       const idx = all.findIndex((c) => c.id === card.id);
-      if (idx >= 0) return `NO. ${String(idx + 1).padStart(3, "0")} / ${all.length}`;
+      if (idx >= 0) return formatCatalogSerial(idx, all.length);
     }
-    return `NO. ${String((card.patternSeed % total) + 1).padStart(3, "0")} / ${total}`;
+    return formatCatalogSerial(card.patternSeed % total, total);
   });
 
   const footerLeft = $derived(
     badgeNote ?? card.honors?.[0] ?? EDITION_LABELS[card.edition],
   );
-  const transomText = $derived(card.realName || card.subRole);
+  const transomText = $derived(card.realName || formatSubRole(card.subRole));
+  const localizedTeamName = $derived(formatTeamName(card.teamCode, card.teamName));
+  const localizedSeason = $derived(formatSeasonLabel(card.seasonLabel));
+  const roleBadge = $derived(formatRoleBadge(card.primaryRole));
 </script>
 
 <!-- Locked v5 Collector Card (5:7.5 / 2:3 · Concentric Star-Sea × Official Hero Line-Art × D+C Rail-Aligned Nameplate) -->
@@ -130,7 +143,7 @@
               <path {d} />
             {/each}
           </svg>
-          <span>{roleIcon.shortLabel}</span>
+          <span>{roleBadge}</span>
         </div>
       </div>
 
@@ -146,11 +159,11 @@
           class="font-mono-num text-[11px] font-bold leading-none tracking-tight"
           style={`color:${t.subColor};`}
         >
-          {card.seasonLabel}
+          {localizedSeason}
         </span>
         {#if isNew}
           <span class="-rotate-2 rounded bg-[#DC2626] px-1.5 py-0.5 font-mono-num text-[11px] font-extrabold leading-none text-[#FFFFFF]">
-            NEW
+            {i18n.m.common.newBadge}
           </span>
         {:else if imprintTag && !unowned}
           <span
@@ -158,7 +171,7 @@
               animateImprint ? "anim-imprint-stamp" : "imprint-stamp"
             }`}
           >
-            {imprintTag}
+            {formatImprintLabel(imprintTag)}
           </span>
         {:else if ownedCount !== undefined && ownedCount > 1}
           <span class="rounded bg-[#0B0E14]/82 px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none text-[#F8FAFC]">
@@ -261,7 +274,7 @@
             class="font-grotesk truncate text-[11px] font-bold leading-none tracking-[0.06em] uppercase"
             style={`color:${t.primary};`}
           >
-            {card.teamName}
+            {localizedTeamName}
           </span>
           {#if !compact}
             <span

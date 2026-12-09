@@ -1,4 +1,7 @@
 import type { CommittedState } from "@ow-pro-cards/core";
+import type { StorageWarningCode } from "./i18n/types.js";
+
+export type { StorageWarningCode };
 
 /**
  * StorageAdapter for user-requested game save persistence ONLY.
@@ -8,6 +11,8 @@ export const SAVE_STORAGE_KEY = "ow_pro_cards_save_v1";
 
 export interface StorageStatus {
   memoryOnly: boolean;
+  warningCode: StorageWarningCode | null;
+  /** Transitional fallback code mirror; UI translates `warningCode` reactively via `i18n.m.app.storageWarnings`. */
   warningMessage: string | null;
 }
 
@@ -26,7 +31,11 @@ export class StorageAdapter {
   private memoryFallback: string | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingJson: string | null = null;
-  private status: StorageStatus = { memoryOnly: false, warningMessage: null };
+  private status: StorageStatus = {
+    memoryOnly: false,
+    warningCode: null,
+    warningMessage: null,
+  };
   private onStatusChange?: (status: StorageStatus) => void;
 
   constructor(onStatusChange?: (status: StorageStatus) => void) {
@@ -37,9 +46,13 @@ export class StorageAdapter {
     return this.status;
   }
 
-  private markDegraded(reason: string): void {
-    if (!this.status.memoryOnly || this.status.warningMessage !== reason) {
-      this.status = { memoryOnly: true, warningMessage: reason };
+  private markDegraded(code: StorageWarningCode): void {
+    if (!this.status.memoryOnly || this.status.warningCode !== code) {
+      this.status = {
+        memoryOnly: true,
+        warningCode: code,
+        warningMessage: code,
+      };
       this.onStatusChange?.(this.status);
     }
   }
@@ -51,12 +64,12 @@ export class StorageAdapter {
     try {
       const store = getLocalStorageSafe();
       if (!store) {
-        this.markDegraded("当前环境不支持本地存储，已自动切至内存模式，刷新将丢失进度，请及时导出存档。");
+        this.markDegraded("unsupported");
         return this.memoryFallback;
       }
       return store.getItem(SAVE_STORAGE_KEY);
     } catch {
-      this.markDegraded("浏览器隐私设置限制了本地存储，已切至内存模式，刷新将丢失进度，请及时导出存档。");
+      this.markDegraded("restricted");
       return this.memoryFallback;
     }
   }
@@ -69,7 +82,7 @@ export class StorageAdapter {
     try {
       const store = getLocalStorageSafe();
       if (!store) {
-        this.markDegraded("当前环境不支持本地存储，已自动切至内存模式，刷新将丢失进度，请及时导出存档。");
+        this.markDegraded("unsupported");
         return false;
       }
       store.setItem(SAVE_STORAGE_KEY, serialized);
@@ -78,11 +91,7 @@ export class StorageAdapter {
       const isQuota =
         err instanceof DOMException &&
         (err.name === "QuotaExceededError" || err.code === 22);
-      this.markDegraded(
-        isQuota
-          ? "浏览器本地存储配额已满，已切至内存模式，刷新将丢失进度，请立即导出存档备份。"
-          : "浏览器限制了本地存储写入，已切至内存模式，刷新将丢失进度，请及时导出存档。",
-      );
+      this.markDegraded(isQuota ? "quota" : "write_blocked");
       return false;
     }
   }

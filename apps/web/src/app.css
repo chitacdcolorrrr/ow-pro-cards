@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
-/* Self-hosted ASCII/symbol WOFF2 subsets (23.43 KB total across 5 weights, 0 external font requests) */
+/* Self-hosted Latin + Spanish diacritic WOFF2 subsets (<= 32 KB total across 5 weights, 0 external font requests) */
 @font-face {
   font-family: "Barlow Condensed";
-  src: url("/fonts/barlow-condensed-800.woff2?v=2") format("woff2");
+  src: url("/fonts/barlow-condensed-800.woff2?v=3") format("woff2");
   font-weight: 800;
   font-style: normal;
   font-display: swap;
@@ -20,7 +20,7 @@
 
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("/fonts/jetbrains-mono-500.woff2") format("woff2");
+  src: url("/fonts/jetbrains-mono-500.woff2?v=3") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
@@ -28,7 +28,7 @@
 
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("/fonts/jetbrains-mono-700.woff2") format("woff2");
+  src: url("/fonts/jetbrains-mono-700.woff2?v=3") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -45,7 +45,7 @@
 
 @font-face {
   font-family: "Syne";
-  src: url("/fonts/syne-800.woff2") format("woff2");
+  src: url("/fonts/syne-800.woff2?v=3") format("woff2");
   font-weight: 800;
   font-style: normal;
   font-display: swap;
@@ -53,7 +53,7 @@
 
 @font-face {
   font-family: "Space Grotesk";
-  src: url("/fonts/space-grotesk-700.woff2") format("woff2");
+  src: url("/fonts/space-grotesk-700.woff2?v=3") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -102,6 +102,14 @@
   --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-syne: "Syne", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --font-grotesk: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", sans-serif;
+}
+
+:root:lang(en),
+:root:lang(es) {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Barlow Condensed Fallback", "DIN Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-syne: "Syne", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-grotesk: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 *, *::before, *::after {

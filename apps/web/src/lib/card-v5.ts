@@ -1,5 +1,6 @@
 import type { Rarity, StatsTuple } from "@ow-pro-cards/core";
 import { clampStrokeForCardBg, relativeLuminance } from "./format.js";
+import { i18n } from "./i18n/index.svelte.js";
 
 declare const __HERO_MASK_SLUGS__: string[] | undefined;
 
@@ -9,7 +10,23 @@ export const ASTRO_CX = 130;
 export const ASTRO_CY = 181;
 export const ASTRO_R = 42;
 
-export const STAT_SHORT_LABELS = ["枪法", "决胜", "池深", "协同", "常青", "荣誉"] as const;
+const FALLBACK_STAT_SHORT_LABELS = ["MEC", "IMP", "FLX", "SYN", "LON", "ACH"] as const;
+
+export const STAT_SHORT_LABELS = FALLBACK_STAT_SHORT_LABELS;
+
+/** Reactive localized 6-axis stat short codes (2 CJK chars in zh, 3-char Latin in en/es). */
+export function getStatShortLabels(): readonly [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+] {
+  if (!i18n.ready) return FALLBACK_STAT_SHORT_LABELS;
+  const s = i18n.m.domain.stats;
+  return [s.mec.code, s.imp.code, s.flx.code, s.syn.code, s.lon.code, s.ach.code];
+}
 
 const AVAILABLE_HERO_MASKS: ReadonlySet<string> = new Set(
   typeof __HERO_MASK_SLUGS__ !== "undefined"
@@ -73,241 +90,172 @@ function resolveTeamSpineColor(hex: string, isLight: boolean): string {
   return lum < 0.08 ? clampStrokeForCardBg(hex, true) : hex;
 }
 
+type TierTuple = readonly [
+  isLight: boolean,
+  tierClass: string,
+  inkClass: string,
+  primary: string,
+  subColor: string,
+  microColor: string,
+  rule: string,
+  ruleStrong: string,
+  divider: string,
+  ribbonBg: string,
+  oaBoxBg: string,
+  oaBoxInk: string,
+  cnSolidBg: string,
+  cnSolidInk: string,
+  stampBg: string,
+  stampBorder: string,
+  stampText: string,
+  backPanelBg: string,
+  barFill: string,
+  barTrack: string,
+  ring: string,
+  star: string,
+  polyStroke: string,
+  polyFill: string,
+  fillOp: number,
+  statVal: string,
+  statHiVal: string,
+  statLbl: string,
+  halo: string,
+  contourMajor: string,
+  contourMinor: string,
+  contourMajorOp: number,
+  contourMinorOp: number,
+];
+
+const TIER_TUPLES: Readonly<Record<Rarity | "UNOWNED", TierTuple>> = {
+  UNOWNED: [
+    true, "v5-tier-unowned", "text-[#242933]", "#242933", "#474D57", "#4E5562",
+    "rgba(24,27,34,0.20)", "rgba(24,27,34,0.44)", "rgba(24,27,34,0.14)", "rgba(24,27,34,0.05)",
+    "#3A414E", "#F2EFE7", "#3A414E", "#F2EFE7", "#DFDACF", "rgba(24,27,34,0.24)", "#242933",
+    "rgba(242,239,231,0.72)", "#3A414E", "rgba(24,27,34,0.12)", "#2B313D", "#2B313D",
+    "#2B313D", "#2B313D", 0.07, "#242933", "#242933", "#474D57", "#ECE8DF",
+    "#2B313D", "#474D57", 0.22, 0.12,
+  ],
+  N: [
+    true, "v5-tier-N", "text-[#14171F]", "#14171F", "#454D5B", "#4D5564",
+    "rgba(22,26,34,0.24)", "rgba(22,26,34,0.58)", "rgba(22,26,34,0.14)", "rgba(22,26,34,0.048)",
+    "#161A22", "#FAF9F5", "#161A22", "#FAF9F5", "#EAE6DC", "rgba(22,26,34,0.24)", "#14171F",
+    "rgba(250,249,245,0.74)", "#161A22", "rgba(22,26,34,0.12)", "#161A22", "#161A22",
+    "#161A22", "#161A22", 0.08, "#14171F", "#14171F", "#454D5B", "#FAF9F5",
+    "#161A22", "#2D3442", 0.28, 0.16,
+  ],
+  R: [
+    false, "v5-tier-R", "text-[#F8FBFF]", "#F4F9FF", "#D8EEFF", "#BDE0FE",
+    "rgba(186,230,253,0.34)", "rgba(224,242,254,0.72)", "rgba(186,230,253,0.20)", "rgba(8,26,54,0.56)",
+    "rgba(186,230,253,0.20)", "#F0F9FF", "#E0F2FE", "#091E3C", "rgba(12,38,74,0.86)", "rgba(186,230,253,0.48)", "#E0F2FE",
+    "rgba(8,24,48,0.56)", "#7DD3FC", "rgba(255,255,255,0.16)", "#BAE6FD", "#E0F2FE",
+    "#E0F2FE", "#38BDF8", 0.22, "#F8FAFC", "#7DD3FC", "#D8EEFF", "#0D274D",
+    "#BAE6FD", "#60A5FA", 0.48, 0.27,
+  ],
+  SR: [
+    false, "v5-tier-SR", "text-[#FAF7FF]", "#FAF7FF", "#EDE0FF", "#DEC8FF",
+    "rgba(216,180,254,0.34)", "rgba(233,213,255,0.72)", "rgba(216,180,254,0.20)", "rgba(22,7,46,0.58)",
+    "rgba(233,213,255,0.20)", "#FAF5FF", "#F3E8FF", "#1B0738", "rgba(42,14,87,0.88)", "rgba(221,214,254,0.48)", "#F3E8FF",
+    "rgba(17,6,36,0.58)", "#D8B4FE", "rgba(255,255,255,0.16)", "#E9D5FF", "#FAF5FF",
+    "#FAF5FF", "#A855F7", 0.24, "#FAF5FF", "#E9D5FF", "#E5D0FF", "#220C44",
+    "#E9D5FF", "#A855F7", 0.46, 0.26,
+  ],
+  SSR: [
+    false, "v5-tier-SSR", "v5-ink-gold", "#FFFBF0", "#F0DFB6", "#E4CC93",
+    "rgba(245,215,130,0.40)", "rgba(253,230,138,0.78)", "rgba(245,215,130,0.22)", "rgba(22,15,5,0.66)",
+    "rgba(245,215,130,0.22)", "#FFF7DC", "#F5D782", "#1A1104", "rgba(42,29,8,0.92)", "rgba(245,215,130,0.70)", "#FBE39E",
+    "rgba(16,11,4,0.62)", "#F5D782", "rgba(255,255,255,0.16)", "#FDE68A", "#FFFBEB",
+    "#FFF7D6", "#EAB308", 0.22, "#FFFBF0", "#FDE047", "#F3D27A", "#1D1407",
+    "#FDE68A", "#D99B38", 0.46, 0.26,
+  ],
+  UR: [
+    false, "v5-tier-UR", "v5-ink-prism", "#F8FAFC", "#D2DEEE", "#B7C6DC",
+    "rgba(165,243,252,0.34)", "rgba(165,243,252,0.72)", "rgba(165,243,252,0.19)", "rgba(7,12,24,0.68)",
+    "rgba(165,243,252,0.18)", "#F8FAFC", "#E2E8F0", "#070C18", "rgba(10,16,32,0.92)", "rgba(165,243,252,0.65)", "#E0F7FF",
+    "rgba(6,10,18,0.64)", "linear-gradient(90deg, #67E8F9, #FDE68A, #F0ABFC)", "rgba(255,255,255,0.16)", "#A5F3FC", "#FFFFFF",
+    "url(#prism)", "url(#prism)", 0.24, "#F8FAFC", "#67E8F9", "#CBD5E1", "#090F1E",
+    "url(#prism)", "#94A3B8", 0.54, 0.25,
+  ],
+};
+
 export function getV5TierTokens(
   rarity: Rarity,
   unowned = false,
   teamPrimaryHex = "#DC2626",
 ): V5TierTokens {
-  if (unowned) {
-    return {
-      isLight: true,
-      tierClass: "v5-tier-unowned",
-      inkClass: "text-[#242933]",
-      primary: "#242933",
-      subColor: "#474D57",
-      microColor: "#4E5562",
-      rule: "rgba(24,27,34,0.20)",
-      ruleStrong: "rgba(24,27,34,0.44)",
-      divider: "rgba(24,27,34,0.14)",
-      ribbonBg: "rgba(24,27,34,0.05)",
-      oaBoxBg: "#3A414E",
-      oaBoxInk: "#F2EFE7",
-      cnSolidBg: "#3A414E",
-      cnSolidInk: "#F2EFE7",
-      spineColor: "#64748B",
-      stampBg: "#DFDACF",
-      stampBorder: "rgba(24,27,34,0.24)",
-      stampText: "#242933",
-      backPanelBg: "rgba(242,239,231,0.72)",
-      barFill: "#3A414E",
-      barTrack: "rgba(24,27,34,0.12)",
-      ring: "#2B313D",
-      star: "#2B313D",
-      polyStroke: "#2B313D",
-      polyFill: "#2B313D",
-      fillOp: 0.07,
-      statVal: "#242933",
-      statHiVal: "#242933",
-      statLbl: "#474D57",
-      halo: "#ECE8DF",
-      contourMajor: "#2B313D",
-      contourMinor: "#474D57",
-      contourMajorOp: 0.22,
-      contourMinorOp: 0.12,
-    };
-  }
-
-  const spineColor = resolveTeamSpineColor(teamPrimaryHex, rarity === "N");
-
-  switch (rarity) {
-    case "N":
-      return {
-        isLight: true,
-        tierClass: "v5-tier-N",
-        inkClass: "text-[#14171F]",
-        primary: "#14171F",
-        subColor: "#454D5B",
-        microColor: "#4D5564",
-        rule: "rgba(22,26,34,0.24)",
-        ruleStrong: "rgba(22,26,34,0.58)",
-        divider: "rgba(22,26,34,0.14)",
-        ribbonBg: "rgba(22,26,34,0.048)",
-        oaBoxBg: "#161A22",
-        oaBoxInk: "#FAF9F5",
-        cnSolidBg: "#161A22",
-        cnSolidInk: "#FAF9F5",
-        spineColor,
-        stampBg: "#EAE6DC",
-        stampBorder: "rgba(22,26,34,0.24)",
-        stampText: "#14171F",
-        backPanelBg: "rgba(250,249,245,0.74)",
-        barFill: "#161A22",
-        barTrack: "rgba(22,26,34,0.12)",
-        ring: "#161A22",
-        star: "#161A22",
-        polyStroke: "#161A22",
-        polyFill: "#161A22",
-        fillOp: 0.08,
-        statVal: "#14171F",
-        statHiVal: "#14171F",
-        statLbl: "#454D5B",
-        halo: "#FAF9F5",
-        contourMajor: "#161A22",
-        contourMinor: "#2D3442",
-        contourMajorOp: 0.28,
-        contourMinorOp: 0.16,
-      };
-    case "R":
-      return {
-        isLight: false,
-        tierClass: "v5-tier-R",
-        inkClass: "text-[#F8FBFF]",
-        primary: "#F4F9FF",
-        subColor: "#D8EEFF",
-        microColor: "#BDE0FE",
-        rule: "rgba(186,230,253,0.34)",
-        ruleStrong: "rgba(224,242,254,0.72)",
-        divider: "rgba(186,230,253,0.20)",
-        ribbonBg: "rgba(8,26,54,0.56)",
-        oaBoxBg: "rgba(186,230,253,0.20)",
-        oaBoxInk: "#F0F9FF",
-        cnSolidBg: "#E0F2FE",
-        cnSolidInk: "#091E3C",
-        spineColor,
-        stampBg: "rgba(12,38,74,0.86)",
-        stampBorder: "rgba(186,230,253,0.48)",
-        stampText: "#E0F2FE",
-        backPanelBg: "rgba(8,24,48,0.56)",
-        barFill: "#7DD3FC",
-        barTrack: "rgba(255,255,255,0.16)",
-        ring: "#BAE6FD",
-        star: "#E0F2FE",
-        polyStroke: "#E0F2FE",
-        polyFill: "#38BDF8",
-        fillOp: 0.22,
-        statVal: "#F8FAFC",
-        statHiVal: "#7DD3FC",
-        statLbl: "#D8EEFF",
-        halo: "#0D274D",
-        contourMajor: "#BAE6FD",
-        contourMinor: "#60A5FA",
-        contourMajorOp: 0.48,
-        contourMinorOp: 0.27,
-      };
-    case "SR":
-      return {
-        isLight: false,
-        tierClass: "v5-tier-SR",
-        inkClass: "text-[#FAF7FF]",
-        primary: "#FAF7FF",
-        subColor: "#EDE0FF",
-        microColor: "#DEC8FF",
-        rule: "rgba(216,180,254,0.34)",
-        ruleStrong: "rgba(233,213,255,0.72)",
-        divider: "rgba(216,180,254,0.20)",
-        ribbonBg: "rgba(22,7,46,0.58)",
-        oaBoxBg: "rgba(233,213,255,0.20)",
-        oaBoxInk: "#FAF5FF",
-        cnSolidBg: "#F3E8FF",
-        cnSolidInk: "#1B0738",
-        spineColor,
-        stampBg: "rgba(42,14,87,0.88)",
-        stampBorder: "rgba(221,214,254,0.48)",
-        stampText: "#F3E8FF",
-        backPanelBg: "rgba(17,6,36,0.58)",
-        barFill: "#D8B4FE",
-        barTrack: "rgba(255,255,255,0.16)",
-        ring: "#E9D5FF",
-        star: "#FAF5FF",
-        polyStroke: "#FAF5FF",
-        polyFill: "#A855F7",
-        fillOp: 0.24,
-        statVal: "#FAF5FF",
-        statHiVal: "#E9D5FF",
-        statLbl: "#E5D0FF",
-        halo: "#220C44",
-        contourMajor: "#E9D5FF",
-        contourMinor: "#A855F7",
-        contourMajorOp: 0.46,
-        contourMinorOp: 0.26,
-      };
-    case "SSR":
-      return {
-        isLight: false,
-        tierClass: "v5-tier-SSR",
-        inkClass: "v5-ink-gold",
-        primary: "#FFFBF0",
-        subColor: "#F0DFB6",
-        microColor: "#E4CC93",
-        rule: "rgba(245,215,130,0.40)",
-        ruleStrong: "rgba(253,230,138,0.78)",
-        divider: "rgba(245,215,130,0.22)",
-        ribbonBg: "rgba(22,15,5,0.66)",
-        oaBoxBg: "rgba(245,215,130,0.22)",
-        oaBoxInk: "#FFF7DC",
-        cnSolidBg: "#F5D782",
-        cnSolidInk: "#1A1104",
-        spineColor,
-        stampBg: "rgba(42,29,8,0.92)",
-        stampBorder: "rgba(245,215,130,0.70)",
-        stampText: "#FBE39E",
-        backPanelBg: "rgba(16,11,4,0.62)",
-        barFill: "#F5D782",
-        barTrack: "rgba(255,255,255,0.16)",
-        ring: "#FDE68A",
-        star: "#FFFBEB",
-        polyStroke: "#FFF7D6",
-        polyFill: "#EAB308",
-        fillOp: 0.22,
-        statVal: "#FFFBF0",
-        statHiVal: "#FDE047",
-        statLbl: "#F3D27A",
-        halo: "#1D1407",
-        contourMajor: "#FDE68A",
-        contourMinor: "#D99B38",
-        contourMajorOp: 0.46,
-        contourMinorOp: 0.26,
-      };
-    case "UR":
-    default:
-      return {
-        isLight: false,
-        tierClass: "v5-tier-UR",
-        inkClass: "v5-ink-prism",
-        primary: "#F8FAFC",
-        subColor: "#D2DEEE",
-        microColor: "#B7C6DC",
-        rule: "rgba(165,243,252,0.34)",
-        ruleStrong: "rgba(165,243,252,0.72)",
-        divider: "rgba(165,243,252,0.19)",
-        ribbonBg: "rgba(7,12,24,0.68)",
-        oaBoxBg: "rgba(165,243,252,0.18)",
-        oaBoxInk: "#F8FAFC",
-        cnSolidBg: "#E2E8F0",
-        cnSolidInk: "#070C18",
-        spineColor,
-        stampBg: "rgba(10,16,32,0.92)",
-        stampBorder: "rgba(165,243,252,0.65)",
-        stampText: "#E0F7FF",
-        backPanelBg: "rgba(6,10,18,0.64)",
-        barFill: "linear-gradient(90deg, #67E8F9, #FDE68A, #F0ABFC)",
-        barTrack: "rgba(255,255,255,0.16)",
-        ring: "#A5F3FC",
-        star: "#FFFFFF",
-        polyStroke: "url(#prism)",
-        polyFill: "url(#prism)",
-        fillOp: 0.24,
-        statVal: "#F8FAFC",
-        statHiVal: "#67E8F9",
-        statLbl: "#CBD5E1",
-        halo: "#090F1E",
-        contourMajor: "url(#prism)",
-        contourMinor: "#94A3B8",
-        contourMajorOp: 0.54,
-        contourMinorOp: 0.25,
-      };
-  }
+  const t = TIER_TUPLES[unowned ? "UNOWNED" : rarity] ?? TIER_TUPLES.UR;
+  const spineColor = unowned
+    ? "#64748B"
+    : resolveTeamSpineColor(teamPrimaryHex, rarity === "N");
+  return {
+    isLight: t[0],
+    tierClass: t[1],
+    inkClass: t[2],
+    primary: t[3],
+    subColor: t[4],
+    microColor: t[5],
+    rule: t[6],
+    ruleStrong: t[7],
+    divider: t[8],
+    ribbonBg: t[9],
+    oaBoxBg: t[10],
+    oaBoxInk: t[11],
+    cnSolidBg: t[12],
+    cnSolidInk: t[13],
+    spineColor,
+    stampBg: t[14],
+    stampBorder: t[15],
+    stampText: t[16],
+    backPanelBg: t[17],
+    barFill: t[18],
+    barTrack: t[19],
+    ring: t[20],
+    star: t[21],
+    polyStroke: t[22],
+    polyFill: t[23],
+    fillOp: t[24],
+    statVal: t[25],
+    statHiVal: t[26],
+    statLbl: t[27],
+    halo: t[28],
+    contourMajor: t[29],
+    contourMinor: t[30],
+    contourMajorOp: t[31],
+    contourMinorOp: t[32],
+  };
 }
+
+const HANDLE_FONT_TABLE: Readonly<
+  Record<"showcase" | "std" | "compact" | "thumb", readonly (readonly [number, number])[]>
+> = {
+  showcase: [
+    [32, 0.07],
+    [26, 0.05],
+    [22, 0.035],
+    [18.5, 0.02],
+    [16, 0.01],
+  ],
+  std: [
+    [23, 0.06],
+    [19.5, 0.04],
+    [16, 0.025],
+    [13.5, 0.01],
+    [11.5, -0.01],
+  ],
+  compact: [
+    [20, 0.055],
+    [17.5, 0.035],
+    [15, 0.02],
+    [13, 0.01],
+    [11, -0.015],
+  ],
+  thumb: [
+    [17, 0.045],
+    [15, 0.03],
+    [13, 0.015],
+    [11.5, -0.01],
+    [11, -0.045],
+  ],
+};
 
 /** Responsive Syne 800 sizing so 2–12 char handles never clip inside the shared-rail corner-lug frame. */
 export function getHandleFontStyle(
@@ -315,33 +263,9 @@ export function getHandleFontStyle(
   scale: "thumb" | "compact" | "std" | "showcase",
 ): string {
   const len = handle.trim().length;
-  if (scale === "showcase") {
-    if (len <= 5) return "font-size:32px;letter-spacing:0.07em;padding-left:0.07em;";
-    if (len === 6) return "font-size:26px;letter-spacing:0.05em;padding-left:0.05em;";
-    if (len <= 8) return "font-size:22px;letter-spacing:0.035em;padding-left:0.035em;";
-    if (len <= 10) return "font-size:18.5px;letter-spacing:0.02em;padding-left:0.02em;";
-    return "font-size:16px;letter-spacing:0.01em;padding-left:0.01em;";
-  }
-  if (scale === "std") {
-    if (len <= 5) return "font-size:23px;letter-spacing:0.06em;padding-left:0.06em;";
-    if (len === 6) return "font-size:19.5px;letter-spacing:0.04em;padding-left:0.04em;";
-    if (len <= 8) return "font-size:16px;letter-spacing:0.025em;padding-left:0.025em;";
-    if (len <= 10) return "font-size:13.5px;letter-spacing:0.01em;padding-left:0.01em;";
-    return "font-size:11.5px;letter-spacing:-0.01em;";
-  }
-  if (scale === "compact") {
-    if (len <= 5) return "font-size:20px;letter-spacing:0.055em;padding-left:0.055em;";
-    if (len === 6) return "font-size:17.5px;letter-spacing:0.035em;padding-left:0.035em;";
-    if (len <= 8) return "font-size:15px;letter-spacing:0.02em;padding-left:0.02em;";
-    if (len <= 10) return "font-size:13px;letter-spacing:0.01em;padding-left:0.01em;";
-    return "font-size:11px;letter-spacing:-0.015em;";
-  }
-  // thumb (<640px mobile, strictly >=11px floor)
-  if (len <= 5) return "font-size:17px;letter-spacing:0.045em;padding-left:0.045em;";
-  if (len === 6) return "font-size:15px;letter-spacing:0.03em;padding-left:0.03em;";
-  if (len <= 8) return "font-size:13px;letter-spacing:0.015em;padding-left:0.015em;";
-  if (len <= 10) return "font-size:11.5px;letter-spacing:-0.01em;";
-  return "font-size:11px;letter-spacing:-0.045em;";
+  const idx = len <= 5 ? 0 : len === 6 ? 1 : len <= 8 ? 2 : len <= 10 ? 3 : 4;
+  const [px, ls] = HANDLE_FONT_TABLE[scale][idx]!;
+  return `font-size:${px}px;letter-spacing:${ls}em;${ls > 0 ? `padding-left:${ls}em;` : ""}`;
 }
 
 export function mulberry32(seed: number): () => number {

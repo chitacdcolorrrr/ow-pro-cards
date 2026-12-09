@@ -1,5 +1,6 @@
 <script lang="ts">
   import ModalShell from "../components/ModalShell.svelte";
+  import { BOOT_MESSAGES, TEST_IDS, i18n, type Locale } from "../i18n/index.svelte.js";
   import { appStore } from "../store.svelte.js";
 
   interface Props {
@@ -8,30 +9,37 @@
 
   let { onClose }: Props = $props();
 
+  const LANG_OPTIONS: readonly { locale: Locale; label: string; testId: string }[] = [
+    { locale: "zh", label: BOOT_MESSAGES.zh.langName, testId: TEST_IDS.saveLangZh },
+    { locale: "en", label: BOOT_MESSAGES.en.langName, testId: TEST_IDS.saveLangEn },
+    { locale: "es", label: BOOT_MESSAGES.es.langName, testId: TEST_IDS.saveLangEs },
+  ];
+
   const prefs = $derived(appStore.committed.preferences);
   const volumePct = $derived(Math.round(prefs.audioVolume * 100));
 
   let exportText = $state("");
   let showFallbackTextarea = $state(false);
-  let copyStatus = $state<string | null>(null);
+  let copyStatusKind = $state<"ok" | "fallback" | null>(null);
 
   let importText = $state("");
+  let importEmptyError = $state(false);
   let importResult = $state<{ ok: boolean; summary: string } | null>(null);
   let confirmReset = $state(false);
 
   async function handleCopySave(): Promise<void> {
     const json = appStore.exportSaveJson();
     exportText = json;
-    copyStatus = null;
+    copyStatusKind = null;
     try {
       if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
         throw new Error("Clipboard API unavailable");
       }
       await navigator.clipboard.writeText(json);
-      copyStatus = "存档 JSON 已成功复制到剪贴板。";
+      copyStatusKind = "ok";
     } catch {
       showFallbackTextarea = true;
-      copyStatus = "浏览器拒绝了自动剪贴板写入，已在下方展开只读文本框，请手动全选复制或直接下载 .json 文件。";
+      copyStatusKind = "fallback";
     }
   }
 
@@ -48,9 +56,11 @@
 
   async function handleImportSubmit(): Promise<void> {
     if (!importText.trim()) {
-      importResult = { ok: false, summary: "请先粘贴存档 JSON 或选择本地 .json 文件。" };
+      importEmptyError = true;
+      importResult = null;
       return;
     }
+    importEmptyError = false;
     importResult = await appStore.importSaveJson(importText);
   }
 
@@ -61,6 +71,7 @@
     const reader = new FileReader();
     reader.onload = async () => {
       importText = typeof reader.result === "string" ? reader.result : "";
+      importEmptyError = false;
       importResult = await appStore.importSaveJson(importText);
     };
     reader.readAsText(file);
@@ -69,23 +80,54 @@
 
 <ModalShell
   titleId="save-modal-title"
-  title="设置与本地存档"
-  subtitle="音频、开包节奏与收藏进度均保存在本地浏览器"
+  title={i18n.m.save.title}
+  subtitle={i18n.m.save.subtitle}
   {onClose}
 >
   <div class="flex flex-col gap-4">
-    <!-- 0. Audio, Pacing & Vestibular Accessibility Preferences -->
+    <!-- Language Selector -->
     <div class="rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3.5">
-      <h3 class="text-sm font-bold text-[#181B20]">0. 音效与开包节奏</h3>
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <h3 class="text-sm font-bold text-[#181B20]">{i18n.m.save.languageHeading}</h3>
+          <p class="mt-0.5 text-xs text-[#474D57]">{i18n.m.save.languageHint}</p>
+        </div>
+        <div
+          class="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label={i18n.m.topBar.langGroupAria}
+        >
+          {#each LANG_OPTIONS as opt (opt.locale)}
+            <button
+              type="button"
+              data-testid={opt.testId}
+              aria-pressed={i18n.locale === opt.locale}
+              onclick={() => void appStore.setLocale(opt.locale)}
+              class={`hit-target rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                i18n.locale === opt.locale
+                  ? "border-[#181B20] bg-[#181B20] text-[#F5F2EB]"
+                  : "border-[#181B20]/18 bg-[#FFFFFF] text-[#181B20] hover:border-[#B84400]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          {/each}
+        </div>
+      </div>
+    </div>
+
+    <!-- Audio, Pacing & Vestibular Accessibility Preferences -->
+    <div class="rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3.5">
+      <h3 class="text-sm font-bold text-[#181B20]">{i18n.m.save.audioPacingHeading}</h3>
 
       <!-- Power-law master volume slider -->
       <div class="mt-2.5 flex flex-col gap-1.5 rounded-lg bg-[#FFFFFF] p-3">
         <div class="flex items-center justify-between gap-2 text-xs">
           <label for="audio-volume-slider" class="font-bold text-[#181B20]">
-            合成器主音量
+            {i18n.m.save.volumeLabel}
           </label>
           <span class="font-mono-num font-extrabold text-[#B84400]">
-            {prefs.audioMuted ? "已静音" : `${volumePct}%`}
+            {prefs.audioMuted ? i18n.m.save.mutedLabel : `${volumePct}%`}
           </span>
         </div>
         <input
@@ -99,7 +141,7 @@
           class="w-full accent-[#B84400]"
         />
         <p class="text-[11px] text-[#555C66]">
-          浏览器本地 Web Audio 实时合成，无外部音频资源加载。
+          {i18n.m.save.volumeHint}
         </p>
       </div>
 
@@ -107,8 +149,8 @@
       <div class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
           <div>
-            <p class="font-bold text-[#181B20]">极速开包模式 (F)</p>
-            <p class="text-[11px] text-[#555C66]">压缩过渡时长，连开节奏更轻快</p>
+            <p class="font-bold text-[#181B20]">{i18n.m.save.fastModeTitle}</p>
+            <p class="text-[11px] text-[#555C66]">{i18n.m.save.fastModeDesc}</p>
           </div>
           <button
             type="button"
@@ -119,14 +161,14 @@
               prefs.fastMode ? "bg-[#B84400] text-[#FFFFFF]" : "bg-[#EAE5DA] text-[#474D57]"
             }`}
           >
-            {prefs.fastMode ? "开启" : "关闭"}
+            {prefs.fastMode ? i18n.m.common.on : i18n.m.common.off}
           </button>
         </div>
 
         <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
           <div>
-            <p class="font-bold text-[#181B20]">SSR/UR 电竞慢推揭晓</p>
-            <p class="text-[11px] text-[#555C66]">品味 800ms 三阶（任意点击可 0ms 跳过）</p>
+            <p class="font-bold text-[#181B20]">{i18n.m.save.slowRollTitle}</p>
+            <p class="text-[11px] text-[#555C66]">{i18n.m.save.slowRollDesc}</p>
           </div>
           <button
             type="button"
@@ -137,14 +179,14 @@
               prefs.slowRollEnabled ? "bg-[#181B20] text-[#F5F2EB]" : "bg-[#EAE5DA] text-[#474D57]"
             }`}
           >
-            {prefs.slowRollEnabled ? "开启" : "关闭"}
+            {prefs.slowRollEnabled ? i18n.m.common.on : i18n.m.common.off}
           </button>
         </div>
 
         <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
           <div>
-            <p class="font-bold text-[#181B20]">极速智能悬念保护</p>
-            <p class="text-[11px] text-[#555C66]">极速态遇新 SSR/UR 保留 480ms 二阶</p>
+            <p class="font-bold text-[#181B20]">{i18n.m.save.smartSuspenseTitle}</p>
+            <p class="text-[11px] text-[#555C66]">{i18n.m.save.smartSuspenseDesc}</p>
           </div>
           <button
             type="button"
@@ -155,14 +197,14 @@
               prefs.smartSuspenseProtect ? "bg-[#181B20] text-[#F5F2EB]" : "bg-[#EAE5DA] text-[#474D57]"
             }`}
           >
-            {prefs.smartSuspenseProtect ? "开启" : "关闭"}
+            {prefs.smartSuspenseProtect ? i18n.m.common.on : i18n.m.common.off}
           </button>
         </div>
 
         <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
           <div>
-            <p class="font-bold text-[#181B20]">移动端陀螺仪微倾（可选）</p>
-            <p class="text-[11px] text-[#555C66]">默认关闭，仅在此显式授权（±6° 前庭安全）</p>
+            <p class="font-bold text-[#181B20]">{i18n.m.save.gyroTitle}</p>
+            <p class="text-[11px] text-[#555C66]">{i18n.m.save.gyroDesc}</p>
           </div>
           <button
             type="button"
@@ -173,14 +215,14 @@
               prefs.gyroTiltEnabled ? "bg-[#181B20] text-[#F5F2EB]" : "bg-[#EAE5DA] text-[#474D57]"
             }`}
           >
-            {prefs.gyroTiltEnabled ? "开启" : "关闭"}
+            {prefs.gyroTiltEnabled ? i18n.m.common.on : i18n.m.common.off}
           </button>
         </div>
 
         <div class="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] px-3 py-2 text-xs">
           <div>
-            <p class="font-bold text-[#181B20]">减动效模式（去位移留显影）</p>
-            <p class="text-[11px] text-[#555C66]">禁用 3D 翻面/缩放，保留纯透明度高光</p>
+            <p class="font-bold text-[#181B20]">{i18n.m.save.reducedMotionTitle}</p>
+            <p class="text-[11px] text-[#555C66]">{i18n.m.save.reducedMotionDesc}</p>
           </div>
           <button
             type="button"
@@ -195,20 +237,25 @@
             class="hit-target shrink-0 rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-2.5 py-1 font-mono-num text-[11px] font-bold text-[#181B20]"
           >
             {prefs.reducedMotionOverride === null
-              ? "跟随系统"
+              ? i18n.m.save.rmFollowSystem
               : prefs.reducedMotionOverride
-                ? "强制减动效"
-                : "标准动效"}
+                ? i18n.m.save.rmForceReduced
+                : i18n.m.save.rmStandard}
           </button>
         </div>
       </div>
     </div>
 
-    <!-- 1. Export -->
+    <!-- Export -->
     <div class="rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3.5">
-      <h3 class="text-sm font-bold text-[#181B20]">1. 导出当前进度</h3>
+      <h3 class="text-sm font-bold text-[#181B20]">{i18n.m.save.exportHeading}</h3>
       <p class="mt-0.5 text-xs text-[#474D57]">
-        当前 Lv.{appStore.committed.level} · 已开 {appStore.committed.totalPacksOpened} 包 · 已收录 {Object.values(appStore.committed.collection).filter((n) => n > 0).length} 张卡 · 已封册 {Object.keys(appStore.committed.sealedFolioIds).length} 册。
+        {i18n.m.save.exportStats(
+          appStore.committed.level,
+          appStore.committed.totalPacksOpened,
+          Object.values(appStore.committed.collection).filter((n) => n > 0).length,
+          Object.keys(appStore.committed.sealedFolioIds).length,
+        )}
       </p>
       <div class="mt-2.5 flex flex-wrap gap-2">
         <button
@@ -216,14 +263,14 @@
           onclick={() => void handleCopySave()}
           class="hit-target rounded-lg bg-[#181B20] px-3.5 py-2 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
         >
-          复制存档 JSON
+          {i18n.m.save.copyJsonBtn}
         </button>
         <button
           type="button"
           onclick={handleDownloadSave}
           class="hit-target rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#181B20] hover:bg-[#EAE5DA]"
         >
-          下载 .json 文件
+          {i18n.m.save.downloadJsonBtn}
         </button>
         <button
           type="button"
@@ -233,17 +280,19 @@
           }}
           class="hit-target rounded-lg border border-[#181B20]/16 bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#474D57] hover:bg-[#EAE5DA]"
         >
-          {showFallbackTextarea ? "收起明文" : "展开只读明文"}
+          {showFallbackTextarea ? i18n.m.save.hidePlaintextBtn : i18n.m.save.showPlaintextBtn}
         </button>
       </div>
 
-      {#if copyStatus}
-        <p class="mt-2 text-xs font-semibold text-[#B84400]" role="status">{copyStatus}</p>
+      {#if copyStatusKind}
+        <p class="mt-2 text-xs font-semibold text-[#B84400]" role="status">
+          {copyStatusKind === "ok" ? i18n.m.save.copySuccess : i18n.m.save.copyFallback}
+        </p>
       {/if}
 
       {#if showFallbackTextarea}
         <label for="save-export-readonly" class="mt-2 block text-[11px] font-semibold text-[#474D57]">
-          只读存档明文（点击框内即可 Ctrl/Cmd+A 全选复制）：
+          {i18n.m.save.readonlyPlaintextLabel}
         </label>
         <textarea
           id="save-export-readonly"
@@ -256,22 +305,22 @@
       {/if}
     </div>
 
-    <!-- 2. Import -->
+    <!-- Import -->
     <div class="rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3.5">
-      <h3 class="text-sm font-bold text-[#181B20]">2. 导入历史存档（Valibot 安全清洗）</h3>
+      <h3 class="text-sm font-bold text-[#181B20]">{i18n.m.save.importHeading}</h3>
       <p class="mt-0.5 text-xs text-[#474D57]">
-        自动校验 Schema 版本、剔除失效卡牌/卡包 ID、钳制越界数值与未来时间戳（单档限 256 KB）。
+        {i18n.m.save.importDesc}
       </p>
 
       <div class="mt-2.5 flex flex-wrap items-center gap-2">
         <label class="hit-target inline-flex cursor-pointer items-center rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#181B20] hover:bg-[#EAE5DA]">
-          选择本地 .json 文件
+          {i18n.m.save.chooseFileBtn}
           <input type="file" accept=".json,application/json" onchange={handleFileChange} class="sr-only" />
         </label>
       </div>
 
       <label for="save-import-input" class="mt-2.5 block text-[11px] font-semibold text-[#474D57]">
-        或直接粘贴存档 JSON：
+        {i18n.m.save.pasteJsonLabel}
       </label>
       <textarea
         id="save-import-input"
@@ -287,9 +336,13 @@
           onclick={handleImportSubmit}
           class="hit-target rounded-lg bg-[#B84400] px-4 py-2 text-xs font-bold text-[#FFFFFF] hover:bg-[#993800]"
         >
-          校验并导入
+          {i18n.m.save.validateImportBtn}
         </button>
-        {#if importResult}
+        {#if importEmptyError}
+          <span class="text-xs font-semibold text-[#BE123C]" role="status">
+            {i18n.m.save.importEmptyPrompt}
+          </span>
+        {:else if importResult}
           <span
             class={`text-xs font-semibold ${importResult.ok ? "text-[#047857]" : "text-[#BE123C]"}`}
             role="status"
@@ -300,12 +353,12 @@
       </div>
     </div>
 
-    <!-- 3. Reset -->
+    <!-- Reset -->
     <div class="rounded-xl border border-[#BE123C]/25 bg-[#FFF1F2]/70 p-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="text-sm font-bold text-[#BE123C]">3. 重置本地存档</h3>
-          <p class="text-xs text-[#474D57]">清空本地收藏与等级，恢复为初始 6 包与默认 80% 音量。</p>
+          <h3 class="text-sm font-bold text-[#BE123C]">{i18n.m.save.resetHeading}</h3>
+          <p class="text-xs text-[#474D57]">{i18n.m.save.resetDesc}</p>
         </div>
         {#if !confirmReset}
           <button
@@ -313,7 +366,7 @@
             onclick={() => (confirmReset = true)}
             class="hit-target rounded-lg border border-[#BE123C]/40 bg-[#FFFFFF] px-3 py-1.5 text-xs font-bold text-[#BE123C] hover:bg-[#FFF1F2]"
           >
-            重置进度
+            {i18n.m.save.resetBtn}
           </button>
         {:else}
           <div class="flex items-center gap-1.5">
@@ -325,49 +378,41 @@
               }}
               class="hit-target rounded-lg bg-[#BE123C] px-3 py-1.5 text-xs font-bold text-[#FFFFFF]"
             >
-              确认清空
+              {i18n.m.save.confirmResetBtn}
             </button>
             <button
               type="button"
               onclick={() => (confirmReset = false)}
               class="hit-target rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#181B20]"
             >
-              取消
+              {i18n.m.common.cancel}
             </button>
           </div>
         {/if}
       </div>
     </div>
 
-    <!-- 4. Concise Privacy Note & Data Attribution -->
+    <!-- Concise Privacy Note & Data Attribution -->
     <div class="rounded-xl border border-[#181B20]/14 bg-[#F3EFE6] p-3.5 text-xs text-[#474D57]">
-      <h3 class="text-sm font-bold text-[#181B20]">4. 隐私说明与关于</h3>
+      <h3 class="text-sm font-bold text-[#181B20]">{i18n.m.save.aboutHeading}</h3>
       <p class="mt-1.5 leading-relaxed">
-        本站不收集任何个人身份信息或账户数据，仅在后台记录匿名交互事件（无 Cookie、无第三方追踪），用于开展交互体验（UX）实验。项目代码已在
-        <a
+        {i18n.m.save.aboutPrivacyPrefix}<a
           href="https://github.com/chitacdcolorrrr/ow-pro-cards"
           target="_blank"
           rel="noopener noreferrer"
           class="font-semibold text-[#181B20] underline"
-        >
-          GitHub 公开仓库
-        </a>
-        开放，欢迎随时查验。
+        >{i18n.m.save.aboutGithubLink}</a>{i18n.m.save.aboutPrivacySuffix}
       </p>
       <p class="mt-1.5 leading-relaxed">
-        独立免费同人收藏项目，与暴雪娱乐（Blizzard Entertainment）或 Overwatch Esports 无官方从属关系。选手履历参考
-        <a
+        {i18n.m.save.aboutDisclaimerPrefix}<a
           href="https://liquipedia.net/overwatch/"
           target="_blank"
           rel="noopener noreferrer"
           class="font-semibold text-[#181B20] underline"
-        >
-          Liquipedia Overwatch Wiki
-        </a>
-        （CC BY-SA 3.0）。
+        >{i18n.m.save.aboutLiquipediaLink}</a>{i18n.m.save.aboutDisclaimerSuffix}
       </p>
       <p class="mt-1.5 font-mono-num text-[11px] text-[#555C66]">
-        快捷键：Space 拆/翻/继续 · Q 终极选秀 · M 静音 · F 极速 · ←/→ 切包
+        {i18n.m.save.shortcutsHint}
       </p>
     </div>
   </div>

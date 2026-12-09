@@ -5,7 +5,8 @@
     getPrimaryHeroMaskUrl,
     getV5TierTokens,
   } from "../card-v5.js";
-  import { RARITY_META } from "../format.js";
+  import { RARITY_META, formatImprintLabel } from "../format.js";
+  import { i18n } from "../i18n/index.svelte.js";
   import CardStarSeaSvg from "./CardStarSeaSvg.svelte";
 
   interface Props {
@@ -73,8 +74,8 @@
 
       {#if imprintTag && !unowned}
         <div class="relative z-10 mt-1 flex justify-end px-2">
-          <span class="imprint-stamp rounded border border-[#FDE047]/80 bg-[#0B0E14]/90 px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none text-[#FDE047]">
-            {imprintTag}
+          <span class="imprint-stamp max-w-full truncate rounded border border-[#FDE047]/80 bg-[#0B0E14]/90 px-1.5 py-0.5 font-mono-num text-[11px] font-bold leading-none text-[#FDE047]">
+            {formatImprintLabel(imprintTag)}
           </span>
         </div>
       {/if}
@@ -132,10 +133,10 @@
             </span>
           </div>
           <span
-            class="font-mono-num text-[11px] font-bold leading-none"
+            class="truncate font-mono-num text-[11px] font-bold leading-none"
             style={`color:${t.subColor};`}
           >
-            {ownedCount > 0 ? `已收录 ×${ownedCount}` : "未收录"}
+            {ownedCount > 0 ? i18n.m.card.ownedThumb(ownedCount) : i18n.m.card.unownedThumb}
           </span>
         </div>
       </div>
@@ -146,7 +147,9 @@
   <button
     type="button"
     onclick={onToggleFavorite}
-    aria-label={isFavorite ? `取消收藏 ${card.handle}` : `收藏 ${card.handle}`}
+    aria-label={isFavorite
+      ? i18n.m.card.favRemoveAria(card.handle)
+      : i18n.m.card.favAddAria(card.handle)}
     aria-pressed={isFavorite}
     class={`hit-target absolute right-2 bottom-2 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border text-sm shadow-xs transition ${
       isFavorite

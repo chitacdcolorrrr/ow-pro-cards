@@ -12,13 +12,14 @@
     HEX_RING_OUTER,
     SSR_SUNBURST_RAYS,
     STAT_LABEL_POS,
-    STAT_SHORT_LABELS,
     UR_SPIRO_DEGS,
     computeStatPolygon,
     computeStatVertices,
     getStarSeaStars,
+    getStatShortLabels,
     getV5TierTokens,
   } from "../card-v5.js";
+  import { i18n } from "../i18n/index.svelte.js";
 
   interface Props {
     rarity: Rarity;
@@ -53,6 +54,7 @@
   const stars = $derived(getStarSeaStars(seed, effRarity, t.isLight));
   const polyPoints = $derived(computeStatPolygon(stats));
   const vertices = $derived(computeStatVertices(stats));
+  const statLabels = $derived(getStatShortLabels());
 
   const prismBackdropId = $derived(`bs-prism-${uid}`);
   const vfadeId = $derived(`bs-vfade-${uid}`);
@@ -166,7 +168,7 @@
   class={`absolute inset-0 z-[8] h-full w-full ${interactive ? "pointer-events-auto" : "pointer-events-none"}`}
   preserveAspectRatio="xMidYMid slice"
   role={interactive ? "group" : undefined}
-  aria-label={interactive ? `${handle} 六维星盘评分图` : undefined}
+  aria-label={interactive ? i18n.m.card.astrolabeGroupAria(handle) : undefined}
   aria-hidden={interactive ? undefined : "true"}
 >
   <defs>
@@ -207,7 +209,7 @@
     <g
       role="button"
       tabindex="0"
-      aria-label={`${handle} 六维能力多边形：点击切换能力维度解说`}
+      aria-label={i18n.m.card.astrolabePolygonAria(handle)}
       class="cursor-pointer outline-none"
       onclick={() => onSelectStat?.(selectedStatIdx === null ? 0 : (selectedStatIdx + 1) % 6)}
       onkeydown={(e) => {
@@ -266,7 +268,7 @@
         <g
           role="button"
           tabindex="0"
-          aria-label={`${v.val} ${STAT_SHORT_LABELS[i]}`}
+          aria-label={`${v.val} ${statLabels[i]}`}
           class="cursor-pointer"
           onclick={() => onSelectStat?.(i)}
           onkeydown={(e) => {
@@ -277,9 +279,9 @@
           }}
         >
           <rect
-            x={pos.anchor === "middle" ? pos.lx - 26 : pos.anchor === "start" ? pos.lx - 4 : pos.lx - 32}
+            x={pos.anchor === "middle" ? pos.lx - 28 : pos.anchor === "start" ? pos.lx - 4 : pos.lx - 36}
             y={pos.ly - 14}
-            width={pos.anchor === "middle" ? 52 : 36}
+            width={pos.anchor === "middle" ? 56 : 40}
             height="26"
             fill="transparent"
           />
@@ -293,12 +295,12 @@
               stroke-width="2.6"
               stroke-opacity="0.88"
               stroke-linejoin="round"
-              font-family="JetBrains Mono, monospace"
+              font-family="var(--font-mono)"
               font-size="11"
               font-weight="700"
               fill={isSel ? "#F59E0B" : hi ? t.statHiVal : t.statVal}
             >
-              {v.val} <tspan font-family="PingFang SC, sans-serif" font-size="11" font-weight="600" fill={t.statLbl}>{STAT_SHORT_LABELS[i]}</tspan>
+              {v.val} <tspan font-family="var(--font-mono), var(--font-sans)" font-size="11" font-weight="600" fill={t.statLbl}>{statLabels[i]}</tspan>
             </text>
           {:else}
             <text
@@ -310,28 +312,19 @@
               stroke-width="2.6"
               stroke-opacity="0.88"
               stroke-linejoin="round"
-              font-family="JetBrains Mono, monospace"
+              font-family="var(--font-mono)"
               font-size="11"
               font-weight="700"
               fill={isSel ? "#F59E0B" : hi ? t.statHiVal : t.statVal}
             >
-              {v.val}
-            </text>
-            <text
-              x={pos.lx}
-              y={pos.ly + 9}
-              text-anchor={pos.anchor}
-              paint-order="stroke fill"
-              stroke={t.halo}
-              stroke-width="2.6"
-              stroke-opacity="0.88"
-              stroke-linejoin="round"
-              font-family="PingFang SC, sans-serif"
-              font-size="11"
-              font-weight="600"
-              fill={t.statLbl}
-            >
-              {STAT_SHORT_LABELS[i]}
+              <tspan x={pos.lx} y={pos.ly - 3}>{v.val}</tspan>{" "}<tspan
+                x={pos.lx}
+                y={pos.ly + 9}
+                font-family="var(--font-mono), var(--font-sans)"
+                font-size="11"
+                font-weight="600"
+                fill={t.statLbl}
+              >{statLabels[i]}</tspan>
             </text>
           {/if}
         </g>
@@ -347,12 +340,12 @@
               stroke-width="2.6"
               stroke-opacity="0.86"
               stroke-linejoin="round"
-              font-family="JetBrains Mono, monospace"
+              font-family="var(--font-mono)"
               font-size="11"
               font-weight="700"
               fill={hi ? t.statHiVal : t.statVal}
             >
-              {v.val} <tspan font-family="PingFang SC, sans-serif" font-size="11" font-weight="600" fill={t.statLbl}>{STAT_SHORT_LABELS[i]}</tspan>
+              {v.val} <tspan font-family="var(--font-mono), var(--font-sans)" font-size="11" font-weight="600" fill={t.statLbl}>{statLabels[i]}</tspan>
             </text>
           {:else}
             <text
@@ -364,28 +357,19 @@
               stroke-width="2.6"
               stroke-opacity="0.86"
               stroke-linejoin="round"
-              font-family="JetBrains Mono, monospace"
+              font-family="var(--font-mono)"
               font-size="11"
               font-weight="700"
               fill={hi ? t.statHiVal : t.statVal}
             >
-              {v.val}
-            </text>
-            <text
-              x={pos.lx}
-              y={pos.ly + 9}
-              text-anchor={pos.anchor}
-              paint-order="stroke fill"
-              stroke={t.halo}
-              stroke-width="2.6"
-              stroke-opacity="0.86"
-              stroke-linejoin="round"
-              font-family="PingFang SC, sans-serif"
-              font-size="11"
-              font-weight="600"
-              fill={t.statLbl}
-            >
-              {STAT_SHORT_LABELS[i]}
+              <tspan x={pos.lx} y={pos.ly - 3}>{v.val}</tspan>{" "}<tspan
+                x={pos.lx}
+                y={pos.ly + 9}
+                font-family="var(--font-mono), var(--font-sans)"
+                font-size="11"
+                font-weight="600"
+                fill={t.statLbl}
+              >{statLabels[i]}</tspan>
             </text>
           {/if}
         </g>

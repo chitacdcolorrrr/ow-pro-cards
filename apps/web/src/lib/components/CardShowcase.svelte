@@ -2,17 +2,24 @@
   import type { PersonalImprintTag, PlayerCard } from "@ow-pro-cards/core";
   import { ROLE_ICON_PATHS } from "../assets/brand-icons.js";
   import {
-    STAT_SHORT_LABELS,
     getHandleFontStyle,
     getPrimaryHeroMaskUrl,
+    getStatShortLabels,
     getV5TierTokens,
   } from "../card-v5.js";
   import {
     EDITION_LABELS,
     RARITY_META,
     STAT_META,
+    formatCatalogSerial,
     formatHeroName,
+    formatImprintLabel,
+    formatRoleBadge,
+    formatSeasonLabel,
+    formatSubRole,
+    formatTeamName,
   } from "../format.js";
+  import { i18n } from "../i18n/index.svelte.js";
   import { appStore } from "../store.svelte.js";
   import CardBackTopoSvg from "./CardBackTopoSvg.svelte";
   import CardStarSeaSvg from "./CardStarSeaSvg.svelte";
@@ -79,6 +86,11 @@
 
   const meta = $derived(RARITY_META[card.rarity]);
   const roleIcon = $derived(ROLE_ICON_PATHS[card.primaryRole]);
+  const roleBadge = $derived(formatRoleBadge(card.primaryRole));
+  const statShortLabels = $derived(getStatShortLabels());
+  const localizedSeason = $derived(formatSeasonLabel(card.seasonLabel));
+  const localizedTeamName = $derived(formatTeamName(card.teamCode, card.teamName));
+  const localizedSubRoleShort = $derived(formatSubRole(card.subRole, true));
   const t = $derived(getV5TierTokens(card.rarity, false, card.teamColors[0]));
   const heroMaskUrl = $derived(getPrimaryHeroMaskUrl(card.signatureHeroes));
   const handleStyle = $derived(getHandleFontStyle(card.handle, "showcase"));
@@ -86,7 +98,13 @@
 
   const rankInfo = $derived.by(() => {
     const all = appStore.catalog?.cards ?? [];
-    if (all.length === 0) return { catalogNo: "001", total: 336, rank: 1, topPct: "1.0%" };
+    if (all.length === 0) {
+      return {
+        serial: formatCatalogSerial(0, 336),
+        rank: 1,
+        topPct: "1.0%",
+      };
+    }
     let idx = all.findIndex((c) => c.id === card.id);
     if (idx < 0) idx = 0;
     let higher = 0;
@@ -96,8 +114,7 @@
     const rank = higher + 1;
     const pct = Math.max(0.3, (rank / all.length) * 100);
     return {
-      catalogNo: String(idx + 1).padStart(3, "0"),
-      total: all.length,
+      serial: formatCatalogSerial(idx, all.length),
       rank,
       topPct: `${pct.toFixed(1)}%`,
     };
@@ -120,13 +137,22 @@
     `https://liquipedia.net/overwatch/${encodeURIComponent(card.liquipediaSlug)}`,
   );
 
-  const transomText = $derived(card.realName || card.subRole);
+  const transomText = $derived(card.realName || formatSubRole(card.subRole));
   const footerLeft = $derived(
     badgeNote ?? card.honors?.[0] ?? EDITION_LABELS[card.edition],
   );
   const backScoutNote = $derived(
     card.scoutNote ??
-      `${card.handle} · ${card.teamName}（${card.seasonLabel}）${card.subRole} 档案，代表英雄 ${card.signatureHeroes.slice(0, 3).map(formatHeroName).join(" / ")}。`,
+      i18n.m.card.backFallbackScoutNote({
+        handle: card.handle,
+        teamName: localizedTeamName,
+        seasonLabel: localizedSeason,
+        subRole: formatSubRole(card.subRole),
+        heroes: card.signatureHeroes
+          .slice(0, 3)
+          .map((h) => formatHeroName(h))
+          .join(" / "),
+      }),
   );
 
   function isReducedMotion(): boolean {
@@ -240,7 +266,7 @@
                     <path {d} />
                   {/each}
                 </svg>
-                <span>{roleIcon.shortLabel}</span>
+                <span>{roleBadge}</span>
               </div>
             </div>
 
@@ -256,11 +282,11 @@
                 class="mt-0.5 font-mono-num text-[11px] font-bold leading-none tracking-tight"
                 style={`color:${t.subColor};`}
               >
-                {card.seasonLabel}
+                {localizedSeason}
               </span>
               {#if isNew}
                 <span class="-rotate-2 rounded bg-[#DC2626] px-1.5 py-0.5 font-mono-num text-[11px] font-extrabold leading-none text-[#FFFFFF]">
-                  NEW!
+                  {i18n.m.common.newBadge}
                 </span>
               {/if}
               {#if imprintTag}
@@ -269,7 +295,7 @@
                     animateImprint ? "anim-imprint-stamp" : "imprint-stamp"
                   }`}
                 >
-                  {imprintTag}
+                  {formatImprintLabel(imprintTag)}
                 </span>
               {/if}
             </div>
@@ -360,7 +386,7 @@
                   class="font-grotesk truncate text-[12px] font-bold leading-none tracking-[0.12em] uppercase"
                   style={`color:${t.primary};`}
                 >
-                  {card.teamName}
+                  {localizedTeamName}
                 </span>
                 <span
                   class="shrink-0 font-mono-num text-[11px] font-bold leading-none uppercase"
@@ -379,7 +405,7 @@
           >
             <span class="truncate font-semibold">{footerLeft}</span>
             <span class="shrink-0 whitespace-nowrap font-medium">
-              NO. {rankInfo.catalogNo} / {rankInfo.total}
+              {rankInfo.serial}
             </span>
           </div>
         </div>
@@ -421,7 +447,7 @@
                 {card.rarity} · {card.ovr}
               </span>
               <span class="mt-1 font-mono-num text-[11px]" style={`color:${t.microColor};`}>
-                {card.seasonLabel}
+                {localizedSeason}
               </span>
             </div>
           </div>
@@ -432,16 +458,16 @@
             style={`background:${t.backPanelBg};border-color:${t.divider};`}
           >
             <div
-              class="flex items-center justify-between border-b pb-1.5 font-mono-num text-[11px] font-semibold"
+              class="flex items-center justify-between gap-2 border-b pb-1.5 font-mono-num text-[11px] font-semibold"
               style={`border-color:${t.divider};color:${t.microColor};`}
             >
-              <span>六维能力档案</span>
-              <span>{card.subRole}</span>
+              <span class="truncate">{i18n.m.card.sixAxisHeader}</span>
+              <span class="shrink-0">{localizedSubRoleShort}</span>
             </div>
             {#each card.stats as val, idx (idx)}
               <div class="flex items-center gap-2 text-[11px]">
-                <span class="w-8 shrink-0 font-medium" style={`color:${t.subColor};`}>
-                  {STAT_SHORT_LABELS[idx]}
+                <span class="w-8 shrink-0 font-mono-num font-medium" style={`color:${t.subColor};`}>
+                  {statShortLabels[idx]}
                 </span>
                 <div
                   class="h-[5px] flex-1 overflow-hidden rounded-full"
@@ -484,8 +510,8 @@
               class="flex items-center justify-between gap-2 border-t pt-1.5 font-mono-num text-[11px]"
               style={`border-color:${t.divider};color:${t.microColor};`}
             >
-              <span class="whitespace-nowrap">#{rankInfo.rank} · Top {rankInfo.topPct}</span>
-              <span class="shrink-0 whitespace-nowrap">NO.{rankInfo.catalogNo}/{rankInfo.total}</span>
+              <span class="truncate whitespace-nowrap">{i18n.m.card.rankTopPct(rankInfo.rank, rankInfo.topPct)}</span>
+              <span class="shrink-0 whitespace-nowrap">{rankInfo.serial}</span>
             </div>
           </div>
         </div>
@@ -497,7 +523,7 @@
   {#if activeStatDetail && !isFlipped}
     <p class="w-full rounded-lg border border-[#181B20]/14 bg-[#EFEAE0] px-2.5 py-1.5 text-center text-[11px] text-[#474D57]">
       <strong class="text-[#181B20]">{activeStatDetail.name} {activeStatDetail.val}</strong>
-      （超全库 {activeStatDetail.pct}%）· {activeStatDetail.desc}
+      {" "}· {i18n.m.card.statPercentile(activeStatDetail.pct)} · {activeStatDetail.desc}
     </p>
   {/if}
 
@@ -507,7 +533,7 @@
       type="button"
       onclick={toggleFlip}
       aria-pressed={isFlipped}
-      aria-label={isFlipped ? "翻回正面" : "翻看背面"}
+      aria-label={isFlipped ? i18n.m.card.flipToFrontAria : i18n.m.card.flipToBackAria}
       class="hit-target inline-flex items-center gap-1.5 rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3.5 py-1 text-[11px] font-bold text-[#181B20] shadow-2xs transition hover:border-[#B84400]"
     >
       <svg
@@ -524,14 +550,16 @@
         <path d="M3 12a9 9 0 0 1 15.4-6.4L21 8" />
         <path d="M21 3v5h-5M3 21v-5h5" />
       </svg>
-      <span>翻面</span>
+      <span>{i18n.m.card.flipCard}</span>
     </button>
 
     {#if showQuickActions}
       <button
         type="button"
         onclick={() => appStore.toggleFavorite(card.id)}
-        aria-label={isFav ? `取消收藏 ${card.handle}` : `收藏 ${card.handle}`}
+        aria-label={isFav
+          ? i18n.m.card.favRemoveAria(card.handle)
+          : i18n.m.card.favAddAria(card.handle)}
         aria-pressed={isFav}
         class={`hit-target inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
           isFav
@@ -540,7 +568,7 @@
         }`}
       >
         <span aria-hidden="true">{isFav ? "♥" : "♡"}</span>
-        <span>{isFav ? "已收藏" : "收藏"}</span>
+        <span>{isFav ? i18n.m.card.favedLabel : i18n.m.card.favLabel}</span>
       </button>
 
       {#if onInspectFull}
@@ -549,17 +577,17 @@
           onclick={onInspectFull}
           class="hit-target inline-flex items-center rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-bold text-[#474D57] transition hover:border-[#181B20] hover:text-[#181B20]"
         >
-          档案详情
+          {i18n.m.card.inspectDetail}
         </button>
       {:else}
         <a
           href={liquipediaUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`在 Liquipedia 查看 ${card.handle}`}
+          aria-label={i18n.m.card.wikiLinkAria(card.handle)}
           class="hit-target inline-flex items-center rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 font-mono-num text-[11px] font-bold text-[#474D57] no-underline transition hover:border-[#181B20] hover:text-[#181B20]"
         >
-          Wiki ↗
+          {i18n.m.card.wikiLinkLabel}
         </a>
       {/if}
     {/if}

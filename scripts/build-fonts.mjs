@@ -14,14 +14,16 @@ const OUT_DIR = path.join(ROOT, "apps", "web", "public", "fonts");
 
 const MAX_TOTAL_WOFF2_BYTES = 32 * 1024; // CI hard cap 32 KB across all 5 WOFF2 weights
 
+const SPANISH_DIACRITICS = "áéíóúüñÁÉÍÓÚÜÑ¿¡ºçöëäïã";
+
 const BARLOW_CHARS =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%×·_'!?&() ";
+  `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%×·_'!?&() ${SPANISH_DIACRITICS}`;
 const JBMONO_CHARS =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]{}*_,!?=~<>|·×→←★✓—– ";
+  `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]{}*_,!?=~<>|·×→←★✓—– ${SPANISH_DIACRITICS}`;
 const SYNE_CHARS =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]_·!?&'\"çé– ";
+  `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]_·!?&'"– ${SPANISH_DIACRITICS}`;
 const GROTESK_CHARS =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]_·!?&'\"çé– ";
+  `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/:.#%()[]_·!?&'"– ${SPANISH_DIACRITICS}`;
 
 const JOBS = [
   {

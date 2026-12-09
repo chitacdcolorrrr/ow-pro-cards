@@ -3,6 +3,7 @@
   import { DEFAULT_PACK_DEFINITIONS } from "@ow-pro-cards/core";
   import PackStage from "./lib/components/PackStage.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
+  import { TEST_IDS, i18n } from "./lib/i18n/index.svelte.js";
   import { appStore, type AppRoute } from "./lib/store.svelte.js";
 
   // Memoized dynamic imports keep secondary views & modals strictly out of initial blocking JS
@@ -172,27 +173,52 @@
       (appStore.committed.supply.stacks > 0 || appStore.committed.supply.restedPacks > 0),
   );
 
-  const navItems: readonly {
-    id: AppRoute;
-    label: string;
-    srSuffix: string;
-    match: (r: AppRoute) => boolean;
-  }[] = [
-    { id: "/", label: "开包", srSuffix: "台", match: (r) => r === "/" },
-    { id: "/supply", label: "补给", srSuffix: "锻造", match: (r) => r === "/supply" },
+  const navItems = $derived<
+    readonly {
+      id: AppRoute;
+      testId: string;
+      label: string;
+      srSuffix: string;
+      match: (r: AppRoute) => boolean;
+    }[]
+  >([
+    {
+      id: "/",
+      testId: TEST_IDS.navPacks,
+      label: i18n.ready ? i18n.m.app.nav.packs.label : i18n.boot.navPacks,
+      srSuffix: i18n.ready ? i18n.m.app.nav.packs.srSuffix : "",
+      match: (r) => r === "/",
+    },
+    {
+      id: "/supply",
+      testId: TEST_IDS.navSupply,
+      label: i18n.ready ? i18n.m.app.nav.supply.label : i18n.boot.navSupply,
+      srSuffix: i18n.ready ? i18n.m.app.nav.supply.srSuffix : "",
+      match: (r) => r === "/supply",
+    },
     {
       id: "/binder",
-      label: "图鉴",
-      srSuffix: "阵容",
+      testId: TEST_IDS.navBinder,
+      label: i18n.ready ? i18n.m.app.nav.binder.label : i18n.boot.navBinder,
+      srSuffix: i18n.ready ? i18n.m.app.nav.binder.srSuffix : "",
       match: (r) => r === "/binder" || r === "/binder/roster",
     },
     {
       id: "/honors",
-      label: "荣誉",
-      srSuffix: "奖杯",
+      testId: TEST_IDS.navHonors,
+      label: i18n.ready ? i18n.m.app.nav.honors.label : i18n.boot.navHonors,
+      srSuffix: i18n.ready ? i18n.m.app.nav.honors.srSuffix : "",
       match: (r) => r === "/honors" || r === "/honors/lab",
     },
-  ];
+  ]);
+
+  const storageWarningText = $derived.by(() => {
+    const code = appStore.storageStatus.warningCode;
+    if (code && i18n.ready) {
+      return i18n.m.app.storageWarnings[code];
+    }
+    return appStore.storageStatus.warningMessage ?? "";
+  });
 </script>
 
 <div
@@ -205,18 +231,18 @@
   {/if}
 
   <!-- StorageAdapter memory-only degradation banner -->
-  {#if appStore.storageStatus.memoryOnly && !appStore.storageWarningDismissed}
+  {#if appStore.storageStatus.memoryOnly && !appStore.storageWarningDismissed && storageWarningText}
     <div
       class="border-b border-[#9A4D00]/30 bg-[#FFF7ED] px-3 py-2 text-center text-xs text-[#9A4D00]"
       role="alert"
     >
-      <span>{appStore.storageStatus.warningMessage}</span>
+      <span>{storageWarningText}</span>
       <button
         type="button"
         onclick={() => (appStore.storageWarningDismissed = true)}
         class="hit-target ml-2 inline-flex items-center px-1.5 underline"
       >
-        知道了
+        {i18n.ready ? i18n.m.common.dismiss : "✕"}
       </button>
     </div>
   {/if}
@@ -257,18 +283,20 @@
       <div class="mx-auto flex max-w-[960px] flex-col items-center justify-center gap-3 px-4 py-24 text-center">
         <div class="h-9 w-9 rounded-full border-2 border-[#B84400] border-t-transparent animate-spin" aria-hidden="true"></div>
         <p class="font-mono-num text-xs font-semibold text-[#474D57]">
-          正在载入守望先锋职业选手卡库...
+          {i18n.ready ? i18n.m.app.loadingCatalog : i18n.boot.loadingCatalog}
         </p>
       </div>
     {:else if appStore.loadError}
       <div class="mx-auto my-12 max-w-md rounded-2xl border border-[#BE123C]/30 bg-[#FFFFFF] p-6 text-center shadow-sm">
-        <p class="text-sm font-bold text-[#BE123C]">{appStore.loadError}</p>
+        <p class="text-sm font-bold text-[#BE123C]">
+          {appStore.loadError || i18n.boot.loadErrorFallback}
+        </p>
         <button
           type="button"
           onclick={() => window.location.reload()}
           class="hit-target mt-3 rounded-full bg-[#181B20] px-5 py-2 text-xs font-bold text-[#F5F2EB]"
         >
-          刷新页面重试
+          {i18n.ready ? i18n.m.app.reloadRetry : i18n.boot.reloadRetry}
         </button>
       </div>
     {:else if route === "/"}
@@ -276,7 +304,7 @@
     {:else if route === "/supply"}
       {#await loadSupplyView()}
         <div class="mx-auto max-w-[960px] px-4 py-12 text-center font-mono-num text-xs text-[#555C66]">
-          正在载入补给站...
+          {i18n.m.app.loadingSupply}
         </div>
       {:then mod}
         <mod.default />
@@ -284,7 +312,7 @@
     {:else if route === "/binder" || route === "/binder/roster"}
       {#await loadBinderView()}
         <div class="mx-auto max-w-[960px] px-4 py-12 text-center font-mono-num text-xs text-[#555C66]">
-          正在载入图鉴画册...
+          {i18n.m.app.loadingBinder}
         </div>
       {:then mod}
         <mod.default />
@@ -292,7 +320,7 @@
     {:else}
       {#await loadHonorsView()}
         <div class="mx-auto max-w-[960px] px-4 py-12 text-center font-mono-num text-xs text-[#555C66]">
-          正在载入荣誉与羁绊...
+          {i18n.m.app.loadingHonors}
         </div>
       {:then mod}
         <mod.default />
@@ -302,7 +330,7 @@
     <!-- Quiet single-line data attribution (omitted on 100dvh tabletop & immersive reveal) -->
     {#if !isImmersiveReveal && !isHomeTabletop}
       <footer class="mx-auto mt-2 max-w-[960px] px-4 py-3 text-center text-[11px] text-[#555C66]">
-        <span>选手数据参考 Liquipedia (CC BY-SA 3.0)</span>
+        <span>{i18n.m.app.attributionFooter}</span>
       </footer>
     {/if}
   </main>
@@ -310,7 +338,7 @@
   <!-- Floating Dark Pill Bottom Navigation (Apex Cards clean floating capsule, hidden during single-card reveal) -->
   {#if !isImmersiveReveal}
     <nav
-      aria-label="主功能导航"
+      aria-label={i18n.ready ? i18n.m.app.navAriaLabel : i18n.boot.navAriaLabel}
       class="pointer-events-none fixed right-0 bottom-0 left-0 z-30 flex justify-center px-3 pb-3"
       style="padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));"
     >
@@ -320,9 +348,10 @@
           <button
             type="button"
             disabled={navLocked}
+            data-testid={item.testId}
             aria-current={active ? "page" : undefined}
             onclick={() => appStore.navigate(item.id)}
-            class={`hit-target relative flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5 text-[11px] font-bold transition ${
+            class={`hit-target relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-bold whitespace-nowrap transition ${
               active
                 ? "bg-[#2C323E] text-[#FBBF24]"
                 : navLocked
@@ -332,7 +361,7 @@
           >
             <svg
               viewBox="0 0 24 24"
-              class="h-4 w-4"
+              class="h-4 w-4 shrink-0"
               fill="none"
               stroke="currentColor"
               stroke-width="2"
@@ -354,7 +383,9 @@
                 <path d="M6 6H3v2a3 3 0 0 0 3 3M18 6h3v2a3 3 0 0 1-3 3" />
               {/if}
             </svg>
-            <span>{item.label}<span class="sr-only">{item.srSuffix}</span></span>
+            <span class="max-w-full truncate whitespace-nowrap">
+              {item.label}{#if item.srSuffix}<span class="sr-only">{item.srSuffix}</span>{/if}
+            </span>
 
             {#if item.id === "/supply" && hasSupplyReady && !active}
               <span

@@ -11,7 +11,14 @@
     type PackDefinition,
   } from "@ow-pro-cards/core";
   import { computeVisualTearProgress } from "../audio-facade.js";
-  import { PACK_VISUAL_META, RARITY_META, formatPct } from "../format.js";
+  import {
+    RARITY_META,
+    formatPct,
+    getPackDockLabel,
+    getPackName,
+    getPackVisualMeta,
+  } from "../format.js";
+  import { TEST_IDS, i18n } from "../i18n/index.svelte.js";
   import { appStore } from "../store.svelte.js";
   import PackFoilGraphic from "./PackFoilGraphic.svelte";
 
@@ -37,9 +44,8 @@
       ownedPacks[0] ??
       DEFAULT_PACK_DEFINITIONS[0]!,
   );
-  const packVis = $derived(
-    PACK_VISUAL_META[selectedPack.id] ?? PACK_VISUAL_META["ow-core"]!,
-  );
+  const packVis = $derived(getPackVisualMeta(selectedPack.id));
+  const selectedPackName = $derived(getPackName(selectedPack.id, selectedPack.name));
   const selectedStock = $derived(committed.inventory[selectedPack.id] ?? 0);
   const totalPackCount = $derived(appStore.getTotalPackCount());
   const resolvedOdds = $derived(
@@ -315,37 +321,6 @@
   }
 
   const maxMultiCount = $derived(Math.min(10, selectedStock));
-
-  function dockShortName(pack: PackDefinition): string {
-    switch (pack.id) {
-      case "ow-core":
-        return "基础包";
-      case "ow-elite":
-        return "精英包";
-      case "region-kr":
-        return "韩国";
-      case "region-na":
-        return "北美";
-      case "region-emea":
-        return "欧非";
-      case "region-cn":
-        return "中国";
-      case "region-apac":
-        return "亚太";
-      case "era-apex-owl":
-        return "复古";
-      case "era-owcs":
-        return "OWCS";
-      case "role-tank":
-        return "重装";
-      case "role-damage":
-        return "输出";
-      case "role-support":
-        return "支援";
-      default:
-        return pack.name.slice(0, 4);
-    }
-  }
 </script>
 
 <section class="mx-auto flex min-h-0 w-full max-w-[960px] flex-1 flex-col items-center">
@@ -355,10 +330,10 @@
     <div
       class="mx-3 mt-2 w-full max-w-[460px] shrink-0 rounded-2xl border border-[#181B20]/16 bg-[#FAF7F2] p-4 shadow-sm"
       role="region"
-      aria-label={`第 ${milestone} 包章节驻足`}
+      aria-label={i18n.m.packStage.milestoneAria(milestone)}
     >
       <p class="text-sm font-bold text-[#181B20]">
-        本局已开 {fsm.sessionPacksOpened} 包，要继续开包还是带着高光收手？
+        {i18n.m.packStage.milestonePrompt(fsm.sessionPacksOpened)}
       </p>
       <div class="mt-3 flex gap-2">
         <button
@@ -366,14 +341,14 @@
           onclick={() => appStore.acknowledgeChapter(milestone, false)}
           class="hit-target flex h-[44px] flex-1 items-center justify-center rounded-full border border-[#181B20] bg-[#FFFFFF] px-4 text-xs font-bold text-[#181B20]"
         >
-          继续下一章
+          {i18n.m.packStage.milestoneContinue}
         </button>
         <button
           type="button"
           onclick={() => appStore.acknowledgeChapter(milestone, true)}
           class="hit-target flex h-[44px] flex-1 items-center justify-center rounded-full border border-[#2D5A47] bg-[#F2F5F1] px-4 text-xs font-bold text-[#245542]"
         >
-          带着高光收手
+          {i18n.m.packStage.milestoneClosure}
         </button>
       </div>
     </div>
@@ -422,7 +397,7 @@
                         bind:this={tearTrackEl}
                         role="slider"
                         tabindex={!packFlipped ? 0 : -1}
-                        aria-label={`向右滑动撕开 ${selectedPack.name} 封口`}
+                        aria-label={i18n.m.packStage.tearSliderAria(selectedPackName)}
                         aria-valuemin={0}
                         aria-valuemax={100}
                         aria-valuenow={Math.round(fsm.tearProgress * 100)}
@@ -484,7 +459,7 @@
                         onclick={() => appStore.commitTear("tap", 1)}
                         class="hit-target relative z-10 flex min-h-0 w-full flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left"
                       >
-                        <span class="sr-only">点击拆开 1 包 {selectedPack.name}</span>
+                        <span class="sr-only">{i18n.m.packStage.tapOpenSr(selectedPackName)}</span>
                         <PackFoilGraphic
                           pack={selectedPack}
                           size="hero"
@@ -507,10 +482,10 @@
                         <div>
                           <div class="flex items-center justify-between gap-2 border-b border-white/14 pb-2">
                             <span class="truncate text-xs font-bold text-[#FFFFFF]">
-                              {selectedPack.name}
+                              {selectedPackName}
                             </span>
                             <span class="shrink-0 font-mono-num text-[11px] text-[#CBD5E1]">
-                              实池 {resolvedOdds?.totalCardsInPool ?? 336} 张
+                              {i18n.m.packStage.poolSizeLabel(resolvedOdds?.totalCardsInPool ?? 336)}
                             </span>
                           </div>
 
@@ -537,7 +512,7 @@
                         >
                           {#if isOpaqueArm}
                             <p class="text-[11px] leading-relaxed text-[#CBD5E1]">
-                              双轨软/硬保底机制已实时生效，底层概率 100% 恒定公开。点击下方可查看完整数学规则。
+                              {i18n.m.packStage.opaquePityNotice}
                             </p>
                           {:else}
                             {@const ssrRatio = Math.min(1, displaySsrPity / SSR_HARD_PITY)}
@@ -553,10 +528,14 @@
                             <div class="space-y-1.5 font-mono-num text-[11px]">
                               <div>
                                 <div class="flex justify-between text-[#FDE68A]">
-                                  <span>{ssrUseCountdown ? "距 SSR+" : "SSR+"}</span>
+                                  <span>
+                                    {ssrUseCountdown
+                                      ? i18n.m.packStage.pitySsrCountdownLabel
+                                      : i18n.m.packStage.pitySsrCountUpLabel}
+                                  </span>
                                   <strong>
                                     {ssrUseCountdown
-                                      ? `差 ${Math.max(1, SSR_HARD_PITY - displaySsrPity)}`
+                                      ? i18n.m.packStage.pityRemaining(Math.max(1, SSR_HARD_PITY - displaySsrPity))
                                       : `${displaySsrPity}/${SSR_HARD_PITY}`}
                                   </strong>
                                 </div>
@@ -569,12 +548,16 @@
                               </div>
                               <div>
                                 <div class="flex justify-between text-[#BAE6FD]">
-                                  <span>{urUseCountdown ? "距 UR" : "UR"}</span>
+                                  <span>
+                                    {urUseCountdown
+                                      ? i18n.m.packStage.pityUrCountdownLabel
+                                      : i18n.m.packStage.pityUrCountUpLabel}
+                                  </span>
                                   <strong>
                                     {#if resolvedOdds?.urPoolPolicy === "cap_ssr"}
-                                      冻结
+                                      {i18n.m.packStage.pityFrozen}
                                     {:else if urUseCountdown}
-                                      差 {Math.max(1, UR_HARD_PITY - displayUrPity)}
+                                      {i18n.m.packStage.pityRemaining(Math.max(1, UR_HARD_PITY - displayUrPity))}
                                     {:else}
                                       {displayUrPity}/{UR_HARD_PITY}
                                     {/if}
@@ -592,7 +575,9 @@
                                 </div>
                               </div>
                               {#if liveSoftRates && (liveSoftRates.ssrSoftActive || liveSoftRates.urSoftActive)}
-                                <p class="text-[11px] font-bold text-[#FDE047]">软保底提速中</p>
+                                <p class="text-[11px] font-bold text-[#FDE047]">
+                                  {i18n.m.packStage.softPityActive}
+                                </p>
                               {/if}
                             </div>
                           {/if}
@@ -600,11 +585,12 @@
 
                         <button
                           type="button"
+                          data-testid={TEST_IDS.packOpenRates}
                           tabindex={packFlipped ? 0 : -1}
                           onclick={() => appStore.openModal({ kind: "rates" })}
                           class="hit-target mt-2 w-full rounded-full border border-white/20 bg-white/10 py-1.5 text-[11px] font-bold text-[#FFFFFF] hover:bg-white/20"
                         >
-                          查看完整概率表
+                          {i18n.m.packStage.viewFullRates}
                         </button>
                       </div>
                       <div class="pack-crimp-bottom shrink-0" aria-hidden="true"></div>
@@ -617,9 +603,14 @@
             <!-- Bottom-Left Flip Button (Anchored flush to lower-left corner seam) -->
             <button
               type="button"
+              data-testid={TEST_IDS.packFlipToggle}
               onclick={() => (packFlipped = !packFlipped)}
-              aria-label={packFlipped ? "翻回卡包正面" : "翻转卡包查看概率与保底"}
-              title={packFlipped ? "翻回正面" : "查看卡包背面概率与保底"}
+              aria-label={packFlipped
+                ? i18n.m.packStage.flipToFrontAria
+                : i18n.m.packStage.flipToBackAria}
+              title={packFlipped
+                ? i18n.m.packStage.flipToFrontTitle
+                : i18n.m.packStage.flipToBackTitle}
               class="hit-target absolute bottom-0 -left-4 z-30 inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#181B20]/15 bg-[#FFFFFF] text-[#181B20] shadow-md transition hover:scale-105 hover:border-[#B84400] sm:h-10 sm:w-10"
             >
               <svg
@@ -652,19 +643,25 @@
           <div class="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
+              data-testid={TEST_IDS.packOpenOne}
               onclick={() => appStore.commitTear("tap", 1)}
               class="hit-target inline-flex items-center gap-2 rounded-full bg-[#181B20] px-6 py-2 text-sm font-bold text-[#F5F2EB] shadow-[0_8px_20px_rgba(24,27,32,0.2)] transition hover:bg-[#B84400]"
             >
-              <span>拆开 1 包</span>
+              <span>{i18n.m.packStage.openOne}</span>
             </button>
 
             {#if maxMultiCount >= 2}
+              {@const multiLabel =
+                maxMultiCount === 10
+                  ? i18n.m.packStage.openTen.replace(/\s*×10$/, "")
+                  : i18n.m.packStage.openMulti}
               <button
                 type="button"
+                data-testid={TEST_IDS.packOpenMulti}
                 onclick={() => appStore.commitTear("tap", maxMultiCount)}
                 class="hit-target inline-flex items-center gap-2 rounded-full border border-[#181B20]/20 bg-[#FFFFFF] px-5 py-2 text-sm font-bold text-[#181B20] shadow-xs transition hover:border-[#181B20]"
               >
-                <span>{maxMultiCount === 10 ? "十连开" : "连开"}</span>
+                <span>{multiLabel}</span>
                 <span class="rounded-full bg-[#F59E0B] px-2 py-0.5 font-mono-num text-[11px] font-extrabold text-[#111318]">
                   ×{maxMultiCount}
                 </span>
@@ -674,22 +671,24 @@
             {#if isUltReady}
               <button
                 type="button"
+                data-testid={TEST_IDS.packStartUltDraft}
                 onclick={() => appStore.startUltDraft()}
                 class="hit-target inline-flex items-center gap-1.5 rounded-full bg-[#B84400] px-4 py-2 text-xs font-bold text-[#FFFFFF] shadow-sm transition hover:bg-[#993800]"
               >
-                <span>终极选秀 3 选 1 (Q)</span>
+                <span>{i18n.m.packStage.ultDraftCta}</span>
               </button>
             {/if}
           </div>
 
           <!-- OWNED-PACKS-ONLY BOTTOM TRAY (Zero unowned count===0 greyed-out packs!) -->
           <div
-            aria-label="卡包托盘"
+            aria-label={i18n.m.packStage.packTrayAria}
             class="pack-tray-dock flex max-w-[92vw] items-end gap-2 overflow-x-auto rounded-2xl border border-[#181B20]/10 bg-[#FAF7F2]/94 px-3 pt-2.5 pb-1.5 shadow-[0_6px_22px_rgba(24,27,32,0.06)] sm:max-w-[540px]"
           >
             {#each ownedPacks as pack (pack.id)}
               {@const cnt = committed.inventory[pack.id] ?? 0}
               {@const isActive = pack.id === selectedPack.id}
+              {@const packTitle = getPackName(pack.id, pack.name)}
               <button
                 type="button"
                 onclick={() => appStore.selectPack(pack.id)}
@@ -704,11 +703,11 @@
               >
                 <PackFoilGraphic {pack} size="mini" count={cnt} active={isActive} />
                 <span
-                  class={`text-[11px] font-bold leading-none ${
+                  class={`text-[11px] font-bold leading-none whitespace-nowrap ${
                     isActive ? "text-[#B84400]" : "text-[#474D57]"
                   }`}
                 >
-                  {dockShortName(pack)}<span class="sr-only">（{pack.name}，库存 {cnt}）</span>
+                  {getPackDockLabel(pack.id, pack.name)}<span class="sr-only">{i18n.m.packStage.dockPackSr(packTitle, cnt)}</span>
                 </span>
               </button>
             {/each}
@@ -719,16 +718,16 @@
         <div
           class="flex w-full max-w-[380px] flex-col items-center rounded-2xl border border-[#181B20]/14 bg-[#FAF7F2] px-6 py-7 text-center shadow-[0_12px_32px_rgba(24,27,32,0.08)]"
           role="region"
-          aria-label="暂无可用卡包"
+          aria-label={i18n.m.packStage.emptyRegionAria}
         >
           <span class="rounded-full border border-[#181B20]/16 bg-[#FFFFFF] px-3 py-1 font-mono-num text-[11px] font-bold tracking-[0.16em] text-[#555C66]">
-            INVENTORY · 0 PACKS
+            {i18n.m.packStage.emptyBadge}
           </span>
           <h2 class="mt-3 text-lg font-extrabold text-[#181B20]">
-            当前卡包已拆空
+            {i18n.m.packStage.emptyTitle}
           </h2>
           <p class="mt-1.5 text-xs leading-relaxed text-[#474D57]">
-            前往补给站领取免费主题包，或来一轮球探快闪赚取基础包继续开抽。
+            {i18n.m.packStage.emptyDesc}
           </p>
 
           <div class="mt-5 flex w-full flex-col gap-2">
@@ -737,17 +736,18 @@
               onclick={() => appStore.navigate("/supply")}
               class="hit-target flex w-full items-center justify-center rounded-full bg-[#181B20] px-5 py-2.5 text-sm font-bold text-[#F5F2EB] shadow-sm transition hover:bg-[#B84400]"
             >
-              前往补给站领包
+              {i18n.m.packStage.emptyGoSupply}
             </button>
 
             <div class="flex flex-wrap items-center justify-center gap-2">
               {#if features.scoutingBlitzEnabled}
                 <button
                   type="button"
+                  data-testid={TEST_IDS.packStartBlitz}
                   onclick={() => appStore.startScoutingBlitz()}
                   class="hit-target flex-1 rounded-full border border-[#181B20]/20 bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#181B20] transition hover:border-[#B84400]"
                 >
-                  球探快闪赚包
+                  {i18n.m.packStage.emptyStartBlitz}
                 </button>
               {/if}
               {#if totalPackCount === 0 && committed.totalPacksOpened > 0}
@@ -756,7 +756,7 @@
                   onclick={() => (appStore.goldenShowcaseActive = true)}
                   class="hit-target flex-1 rounded-full border border-[#181B20]/16 bg-[#FFFFFF] px-4 py-2 text-xs font-semibold text-[#474D57] transition hover:border-[#181B20]"
                 >
-                  查看本局高光
+                  {i18n.m.packStage.emptyViewHighlight}
                 </button>
               {/if}
             </div>
@@ -765,10 +765,11 @@
           {#if isUltReady}
             <button
               type="button"
+              data-testid={TEST_IDS.packStartUltDraft}
               onclick={() => appStore.startUltDraft()}
               class="hit-target mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#B84400] px-5 py-2 text-xs font-bold text-[#FFFFFF] shadow-sm transition hover:bg-[#993800]"
             >
-              <span>终极选秀已满 · 3 选 1 (Q)</span>
+              <span>{i18n.m.packStage.ultDraftReadyCta}</span>
             </button>
           {/if}
         </div>

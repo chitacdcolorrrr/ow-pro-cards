@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { StorageAdapter } from "../src/lib/storage.js";
@@ -167,6 +167,45 @@ describe("Web frontend hygiene, CSP, visual/audio red lines & privacy invariants
       expect(client.getBatchLog()[0]?.status).toBe("dry_run");
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("validates i18n runtime & trilingual locale dictionaries (zero external URLs, zero forbidden patterns, zero CJK in en/es)", () => {
+    const i18nDir = join(WEB_ROOT, "src/lib/i18n");
+    expect(existsSync(i18nDir), `Missing i18n directory: ${i18nDir}`).toBe(true);
+
+    const i18nFiles = walkFiles(i18nDir);
+    expect(i18nFiles.length, "Expected i18n runtime and locale source files").toBeGreaterThanOrEqual(5);
+
+    for (const file of i18nFiles) {
+      const raw = readFileSync(file, "utf8");
+      const text = raw
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/(^|\s)\/\/[^\n]*/g, "$1");
+      expect(text, `${file} must not reference external fonts/CDNs`).not.toMatch(
+        /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr|unpkg\.com|cdnjs\.cloudflare/i,
+      );
+      expect(text, `${file} must not contain forbidden Zeigarnik copy`).not.toMatch(/蔡格尼克/);
+      expect(text, `${file} must not use forbidden UI/CSP patterns`).not.toMatch(
+        /backdrop-blur|transition-\[width\]|style:width=|text-\[10px\]|feTurbulence|mix-blend-|\{@html\b|\.innerHTML\b/i,
+      );
+    }
+
+    const localeDir = join(i18nDir, "locales");
+    for (const loc of ["zh", "en", "es"] as const) {
+      const locPath = join(localeDir, `${loc}.ts`);
+      expect(existsSync(locPath), `Missing locale dictionary: ${locPath}`).toBe(true);
+      const raw = readFileSync(locPath, "utf8");
+      const stripped = raw
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/(^|\s)\/\/[^\n]*/g, "$1");
+      expect(stripped.trim().length, `${loc}.ts must be non-empty`).toBeGreaterThan(100);
+      if (loc === "zh") {
+        expect(stripped, "zh.ts must contain Simplified Chinese characters").toMatch(/[\u4e00-\u9fff]/);
+      } else {
+        expect(stripped, `${loc}.ts must contain zero CJK characters`).not.toMatch(/[\u4e00-\u9fff]/);
+      }
     }
   });
 

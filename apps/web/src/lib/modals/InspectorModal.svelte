@@ -1,6 +1,7 @@
 <script lang="ts">
   import ModalShell from "../components/ModalShell.svelte";
   import TelemetryInspectorBody from "../components/TelemetryInspectorBody.svelte";
+  import { i18n } from "../i18n/index.svelte.js";
 
   interface Props {
     onClose: () => void;
@@ -11,8 +12,8 @@
 
 <ModalShell
   titleId="inspector-modal-title"
-  title="Live Telemetry Inspector · 实时遥测透明面板"
-  subtitle="开放式玻璃盒隐私审计 · 0 Cookie · 0 第三方请求 · 纯内存随机匿名 ID"
+  title={i18n.m.inspector.modalTitle}
+  subtitle={i18n.m.inspector.modalSubtitle}
   maxWidthClass="max-w-3xl"
   {onClose}
 >

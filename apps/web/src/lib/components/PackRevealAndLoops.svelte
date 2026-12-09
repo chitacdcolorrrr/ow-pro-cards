@@ -16,10 +16,17 @@
   } from "@ow-pro-cards/core";
   import { EffectController } from "../audio-facade.js";
   import {
-    RARITY_META,
     ROLE_LABELS,
+    formatHeroName,
+    formatImprintLabel,
+    formatSeasonLabel,
+    formatSubRole,
+    formatTeamName,
+    formatUltSetFitTag,
     getAccessibleBadgePair,
+    getPackName,
   } from "../format.js";
+  import { TEST_IDS, i18n } from "../i18n/index.svelte.js";
   import { appStore } from "../store.svelte.js";
   import CardBackTopoSvg from "./CardBackTopoSvg.svelte";
   import CardFace from "./CardFace.svelte";
@@ -36,7 +43,7 @@
       (p) => p.id === (fsm.batch?.packId ?? committed.selectedPackId),
     ) ?? DEFAULT_PACK_DEFINITIONS[0]!,
   );
-  const activePackName = $derived(activePackDef.name);
+  const activePackName = $derived(getPackName(activePackDef.id, activePackDef.name));
   const activePackOdds = $derived(
     catalog ? resolveEffectiveOdds(activePackDef, catalog) : null,
   );
@@ -711,12 +718,6 @@
       appStore.goldenShowcaseActive,
   );
 
-  const BLITZ_TIER_LABELS = {
-    gold: { badge: "黄金轮 · 1–3 轮", desc: "+1 基础包 · +20% 充能 · -3m 加速" },
-    master: { badge: "大师轮 · 4–6 轮", desc: "+1 基础包 · +15% 充能 · -2m 加速" },
-    free_practice: { badge: "自由练习 · 7+ 轮", desc: "+40 粉尘 · +10% 充能" },
-  } as const;
-
   const SET_FIT_STYLE = {
     folio_complete: "bg-[#B84400] text-[#FFFFFF]",
     roster_upgrade: "bg-[#047857] text-[#FFFFFF]",
@@ -760,12 +761,18 @@
   {/if}
 
   <!-- Top quiet archival imprint -->
-  <span class="relative z-10 max-w-full truncate px-3 pt-1 font-mono-num text-[11px] font-bold tracking-[0.22em] text-[#CBD5E1]/85">
-    S01 · ARCHIVE
+  <span
+    aria-hidden="true"
+    class="relative z-10 max-w-full truncate px-3 pt-1 font-mono-num text-[11px] font-bold tracking-[0.22em] text-[#CBD5E1]/85"
+  >
+    {i18n.m.reveal.sealedArchiveHeader}
   </span>
 
   <!-- Center Swiss architectural archival emblem (zero tap-to-flip prompt text) -->
-  <div class="sealed-stamp-box relative z-10 my-auto flex w-[78%] flex-col items-center justify-center px-4 py-6 text-center">
+  <div
+    aria-hidden="true"
+    class="sealed-stamp-box relative z-10 my-auto flex w-[78%] flex-col items-center justify-center px-4 py-6 text-center"
+  >
     <span class="sealed-lug sealed-lug-tl" aria-hidden="true"></span>
     <span class="sealed-lug sealed-lug-tr" aria-hidden="true"></span>
     <span class="sealed-lug sealed-lug-bl" aria-hidden="true"></span>
@@ -775,19 +782,24 @@
       class="font-display text-[32px] font-extrabold leading-none tracking-[0.14em] text-[#F8FAFC]"
       style="padding-left:0.14em;"
     >
-      OVERTIME
+      {i18n.m.meta.brandMark}
     </span>
-    <span
-      class="mt-2 text-xs font-bold tracking-[0.36em] text-[#CBD5E1]/90"
-      style="padding-left:0.36em;"
-    >
-      加时纪
-    </span>
+    {#if i18n.m.reveal.sealedSubBrand}
+      <span
+        class="mt-2 max-w-full truncate text-[11px] font-bold tracking-[0.16em] text-[#CBD5E1]/90"
+        style="padding-left:0.16em;"
+      >
+        {i18n.m.reveal.sealedSubBrand}
+      </span>
+    {/if}
     <span class="mt-3 h-px w-12 bg-white/15" aria-hidden="true"></span>
   </div>
 
   <!-- Bottom quiet sequence stamp -->
-  <span class="relative z-10 px-3 pb-0.5 font-mono-num text-[11px] font-bold tracking-[0.2em] text-[#94A3B8]">
+  <span
+    aria-hidden="true"
+    class="relative z-10 px-3 pb-0.5 font-mono-num text-[11px] font-bold tracking-[0.2em] text-[#94A3B8]"
+  >
     {seqText}
   </span>
 {/snippet}
@@ -797,15 +809,15 @@
   <div class="mx-auto flex w-full max-w-[780px] flex-col items-center gap-5 px-4 py-6">
     <div class="flex w-full items-center justify-between gap-2">
       <div>
-        <h2 class="text-lg font-extrabold text-[#181B20]">终极选秀 · 3 选 1 收入职业选手</h2>
-        <p class="mt-0.5 text-xs text-[#555C66]">保底 SR+ 且计入双轨保底，暂缓将保留此候选池</p>
+        <h2 class="text-lg font-extrabold text-[#181B20]">{i18n.m.reveal.ultDraftTitle}</h2>
+        <p class="mt-0.5 text-xs text-[#555C66]">{i18n.m.reveal.ultDraftSubtitle}</p>
       </div>
       <button
         type="button"
         onclick={() => appStore.deferUltDraft()}
         class="hit-target rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-4 py-1.5 text-xs font-bold text-[#474D57] hover:border-[#181B20]"
       >
-        暂缓选择
+        {i18n.m.reveal.ultDraftDefer}
       </button>
     </div>
 
@@ -816,7 +828,7 @@
           <span
             class={`rounded-full px-2.5 py-0.5 font-mono-num text-[11px] font-bold ${SET_FIT_STYLE[fitTag.kind]}`}
           >
-            {fitTag.label}
+            {formatUltSetFitTag(fitTag)}
           </span>
           <CardFace
             {card}
@@ -830,7 +842,7 @@
             onclick={() => appStore.claimUltDraft(idx as 0 | 1 | 2)}
             class="hit-target w-full rounded-full bg-[#181B20] py-2 text-xs font-bold text-[#F5F2EB] transition hover:bg-[#B84400]"
           >
-            收入 {card.handle}
+            {i18n.m.reveal.ultDraftPick(card.handle)}
           </button>
         </div>
       {/each}
@@ -842,7 +854,7 @@
 {#if appStore.blitzSession}
   {@const session = appStore.blitzSession}
   {@const q = session.questions[blitzStep]}
-  {@const tierMeta = BLITZ_TIER_LABELS[session.tier]}
+  {@const tierMeta = i18n.m.reveal.blitzTiers[session.tier]}
   {#if q}
     {@const teamBadge = getAccessibleBadgePair(q.clues.tier2.teamColors[0])}
     {@const isTargetWishlisted = committed.wishlistCardIds.includes(q.targetCardId)}
@@ -850,28 +862,29 @@
       <div class="flex items-center justify-between gap-2 border-b border-[#181B20]/10 pb-3">
         <div>
           <span class="font-mono-num text-[11px] font-bold text-[#B84400]">
-            {tierMeta.badge} · 第 {blitzStep + 1}/{session.questions.length} 题
+            {tierMeta.badge} · {i18n.m.reveal.blitzQuestionProgress(blitzStep + 1, session.questions.length)}
           </span>
           <h2 class="mt-0.5 text-base font-extrabold text-[#181B20]">
-            根据线索辨认职业选手
+            {i18n.m.reveal.blitzTitle}
           </h2>
         </div>
         <button
           type="button"
+          data-testid={TEST_IDS.blitzExit}
           onclick={() => (appStore.blitzSession = null)}
           class="hit-target rounded-full border border-[#181B20]/18 px-3.5 py-1.5 text-xs font-bold text-[#474D57] hover:bg-[#EAE5DA]"
         >
-          退出
+          {i18n.m.common.exit}
         </button>
       </div>
 
       <div class="mt-3 flex flex-col gap-2">
         <div class="flex min-h-[48px] flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F3EFE6] px-3 py-2 text-xs">
           <span class="font-mono-num font-bold text-[#181B20]">
-            {q.clues.tier1.era} · {q.clues.tier1.region} · {q.clues.tier1.subRole}
+            {q.clues.tier1.era} · {q.clues.tier1.region} · {formatSubRole(q.clues.tier1.subRole)}
           </span>
           <span class="font-mono-num text-[11px] font-semibold text-[#474D57]">
-            {q.clues.tier1.signatureHeroes.join(" / ")}
+            {q.clues.tier1.signatureHeroes.map((h) => formatHeroName(h)).join(" / ")}
           </span>
         </div>
 
@@ -885,7 +898,7 @@
                 {q.clues.tier2.teamCode}
               </span>
               <span class="font-bold text-[#181B20]">
-                {q.clues.tier2.teamName} ({q.clues.tier2.seasonLabel})
+                {formatTeamName(q.clues.tier2.teamCode, q.clues.tier2.teamName)} ({formatSeasonLabel(q.clues.tier2.seasonLabel)})
               </span>
               {#if q.clues.tier2.honors.length > 0}
                 <span class="text-[11px] text-[#9A4D00]">· {q.clues.tier2.honors[0]}</span>
@@ -893,14 +906,14 @@
             </div>
           {:else}
             <span class="font-mono-num text-[11px] text-[#555C66]">
-              战队与履历线索即将揭晓...
+              {i18n.m.reveal.blitzClue2Pending}
             </span>
             <button
               type="button"
               onclick={revealNextBlitzClue}
               class="hit-target shrink-0 rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3 py-1 text-[11px] font-semibold text-[#181B20]"
             >
-              展开线索
+              {i18n.m.reveal.blitzClue2Reveal}
             </button>
           {/if}
         </div>
@@ -915,14 +928,16 @@
               {q.clues.tier3.redactedScoutNote}
             </p>
           {:else}
-            <span class="font-mono-num text-[11px] text-[#555C66]">六维与球探简评将于 5 秒展开</span>
+            <span class="font-mono-num text-[11px] text-[#555C66]">
+              {i18n.m.reveal.blitzClue3Pending}
+            </span>
             {#if blitzClueTier === 2}
               <button
                 type="button"
                 onclick={revealNextBlitzClue}
                 class="hit-target shrink-0 rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3 py-1 text-[11px] font-semibold text-[#181B20]"
               >
-                展开
+                {i18n.m.reveal.blitzClue3Reveal}
               </button>
             {/if}
           {/if}
@@ -936,6 +951,7 @@
           {@const isCorrectOpt = q.correctOptionIndex === idx}
           <button
             type="button"
+            data-testid={TEST_IDS.blitzOption}
             disabled={blitzFeedback !== null || blitzReadLocked}
             onclick={() => answerBlitz(idx as 0 | 1 | 2 | 3)}
             class={`hit-target flex min-h-[56px] flex-col justify-center rounded-xl border-2 px-3 py-2 text-left transition ${
@@ -973,9 +989,9 @@
             <strong>
               {blitzFeedback.correct
                 ? blitzFeedback.snipeBonus
-                  ? "首层精准狙击 ✓"
-                  : "判断准确 ✓"
-                : `正确答案：${q.targetHandle}`}
+                  ? i18n.m.reveal.blitzSnipeCorrect
+                  : i18n.m.reveal.blitzCorrect
+                : i18n.m.reveal.blitzWrong(q.targetHandle)}
             </strong>
             <p class="mt-0.5 text-[11px] leading-snug text-[#474D57]">{blitzFeedback.scoutNote}</p>
           </div>
@@ -985,14 +1001,16 @@
               onclick={() => appStore.toggleWishlist(q.targetCardId)}
               class="hit-target rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3 py-1 text-[11px] font-bold text-[#9A4D00]"
             >
-              {isTargetWishlisted ? "★ 已在心愿" : "☆ 加心愿"}
+              {isTargetWishlisted ? i18n.m.reveal.blitzWishlisted : i18n.m.reveal.blitzAddWishlist}
             </button>
             <button
               type="button"
               onclick={() => advanceBlitzAfterFeedback(blitzAnswers)}
               class="hit-target rounded-full bg-[#181B20] px-3.5 py-1 text-[11px] font-bold text-[#F5F2EB]"
             >
-              {blitzStep + 1 < session.questions.length ? "下一题 →" : "结算 →"}
+              {blitzStep + 1 < session.questions.length
+                ? i18n.m.reveal.blitzNextQuestion
+                : i18n.m.reveal.blitzFinish}
             </button>
           </div>
         </div>
@@ -1504,7 +1522,7 @@
         <div
           class="flex items-center gap-1"
           role="status"
-          aria-label={`第 ${viewPos + 1} 张，共 ${totalFocus} 张`}
+          aria-label={i18n.m.reveal.revealProgressAria(viewPos + 1, totalFocus)}
         >
           {#each batch.highlightIndices as cIdx, pIdx (cIdx)}
             {@const done = isClimax || Boolean(fsm.revealedMask[cIdx])}
@@ -1525,7 +1543,7 @@
       <div class="flex items-center gap-2">
         {#if revealedXpSoFar > 0}
           <span class="rounded-full bg-[#181B20] px-3 py-1 font-mono-num text-xs font-bold text-[#F5F2EB] shadow-xs">
-            +{revealedXpSoFar} XP
+            +{revealedXpSoFar} {i18n.m.meta.xpUnit}
           </span>
         {/if}
       </div>
@@ -1578,12 +1596,12 @@
                   badgeNote={
                     currentRecord.triggeredPity !== "none"
                       ? currentRecord.triggeredPity === "starter_guarantee"
-                        ? "新手保底"
-                        : "保底触发"
+                        ? i18n.m.reveal.pityStarterBadge
+                        : i18n.m.reveal.pityTriggeredBadge
                       : currentRecord.deltaPrisms > 0
-                        ? `+${currentRecord.deltaPrisms} 虹晶`
+                        ? i18n.m.reveal.prismGainBadge(currentRecord.deltaPrisms)
                         : currentRecord.deltaDust > 0
-                          ? `+${currentRecord.deltaDust} 尘`
+                          ? i18n.m.reveal.dustGainBadge(currentRecord.deltaDust)
                           : undefined
                   }
                   onInspectFull={() => appStore.openModal({ kind: "card", card: currentRecord.card })}
@@ -1630,9 +1648,9 @@
                 <div class="relative z-10 flex items-center justify-between font-mono-num text-xs">
                   <span class="rounded-full bg-white/14 px-2.5 py-0.5 font-bold text-[#F5F2EB]">
                     {showPurpleMask
-                      ? "OVERLOAD"
+                      ? i18n.m.reveal.overloadMaskLabel
                       : slowRoll.isOverload
-                        ? "过载跃迁"
+                        ? i18n.m.reveal.overloadSurgeLabel
                         : `${slowRoll.stage} / 3`}
                   </span>
                 </div>
@@ -1646,17 +1664,20 @@
                       {currentRecord.card.teamCode}
                     </p>
                     <p class="text-sm font-semibold text-[#CBD5E1]">
-                      {currentRecord.card.signatureHeroes.slice(0, 2).join(" / ")}
+                      {currentRecord.card.signatureHeroes
+                        .slice(0, 2)
+                        .map((h) => formatHeroName(h))
+                        .join(" / ")}
                     </p>
                   {:else}
                     <p class="font-display text-[30px] font-extrabold text-[#FFFFFF]">
-                      {currentRecord.card.subRole}
+                      {formatSubRole(currentRecord.card.subRole)}
                     </p>
                   {/if}
                 </div>
 
                 <p class="relative z-10 text-center font-mono-num text-xs text-[#CBD5E1]">
-                  {currentRecord.card.teamName}
+                  {formatTeamName(currentRecord.card.teamCode, currentRecord.card.teamName)}
                 </p>
               </button>
             </div>
@@ -1694,6 +1715,7 @@
 
                   <button
                     type="button"
+                    data-testid={TEST_IDS.sealedCardBtn}
                     onclick={() => {
                       clearCardBackHover();
                       resetSealedTilt();
@@ -1702,7 +1724,14 @@
                     onpointerenter={() => startCardBackHover(cardKey, displayGlowRarity)}
                     onfocus={() => startCardBackHover(cardKey, displayGlowRarity)}
                     onblur={clearCardBackHover}
-                    aria-label={`点击翻开第 ${viewPos + 1} 张球星卡`}
+                    aria-label={`${[
+                      i18n.m.reveal.sealedArchiveHeader,
+                      i18n.m.meta.brandMark,
+                      i18n.m.reveal.sealedSubBrand,
+                      seqLabel,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")} — ${i18n.m.reveal.sealedCardAria(viewPos + 1)}`}
                     data-shimmer-active={shimmerActiveKey === cardKey ? "true" : "false"}
                     class="hit-target sealed-card-btn relative z-10 flex aspect-[2/3] w-full flex-col items-center justify-between overflow-hidden rounded-[18px] p-5 text-center"
                   >
@@ -1730,7 +1759,7 @@
                 aria-expanded={imprintMenuOpen}
                 class="hit-target rounded-full border border-[#9A4D00]/35 bg-[#FFFBF5] px-3.5 py-1.5 text-xs font-bold text-[#9A4D00] shadow-2xs hover:bg-[#FEF3C7]"
               >
-                贴印记 {imprintMenuOpen ? "▴" : "▾"}
+                {i18n.m.reveal.stampImprintBtn} {imprintMenuOpen ? "▴" : "▾"}
               </button>
 
               {#if appStore.unlocked.dreamRoster}
@@ -1739,7 +1768,7 @@
                   onclick={() => appStore.quickSlotCardIntoRoster(climaxCard)}
                   class="hit-target rounded-full border border-[#181B20]/16 bg-[#FFFFFF] px-3.5 py-1.5 text-xs font-bold text-[#181B20] shadow-2xs hover:border-[#B84400]"
                 >
-                  进 5v5 首发
+                  {i18n.m.reveal.quickSlotRosterBtn}
                 </button>
               {/if}
 
@@ -1749,7 +1778,7 @@
                   onclick={() => appStore.navigate("/binder")}
                   class="hit-target rounded-full bg-[#9F1239] px-3.5 py-1.5 text-xs font-bold text-[#FFF8F1]"
                 >
-                  画册集齐 · 去盖章 →
+                  {i18n.m.reveal.folioCompleteCta}
                 </button>
               {/if}
             </div>
@@ -1766,7 +1795,7 @@
                         : "border-[#181B20]/18 bg-[#FFFFFF] text-[#181B20] hover:border-[#9A4D00]"
                     }`}
                   >
-                    {tag}
+                    {formatImprintLabel(tag)}
                   </button>
                 {/each}
               </div>
@@ -1781,18 +1810,19 @@
           <button
             type="button"
             onclick={handleNextOrFlip}
+            data-testid={TEST_IDS.revealNextBtn}
             data-reveal-next-btn
             class="hit-target reveal-primary-btn inline-flex items-center gap-3 rounded-full bg-[#181B20] py-2.5 pr-2.5 pl-6 text-sm font-bold text-[#F5F2EB] shadow-[0_12px_28px_rgba(24,27,32,0.26)] transition hover:bg-[#B84400]"
           >
             <span>
               {#if slowRoll}
-                立即揭晓
+                {i18n.m.reveal.revealNow}
               {:else if !isCurrentRevealed}
-                翻开
+                {i18n.m.reveal.flipCard}
               {:else if hasNextUnflipped}
-                下一张
+                {i18n.m.reveal.nextCard}
               {:else}
-                继续
+                {i18n.m.reveal.continueAction}
               {/if}
             </span>
             <span class="font-mono-num text-xs text-[#CBD5E1]">
@@ -1810,10 +1840,11 @@
             <button
               type="button"
               onclick={() => appStore.openAgainFromSummary()}
+              data-testid={TEST_IDS.revealNextBtn}
               data-reveal-next-btn
               class="hit-target reveal-primary-btn inline-flex items-center gap-2.5 rounded-full bg-[#181B20] py-2.5 pr-2.5 pl-6 text-sm font-bold text-[#F5F2EB] shadow-[0_12px_28px_rgba(24,27,32,0.26)] transition hover:bg-[#B84400]"
             >
-              <span>下一包</span>
+              <span>{i18n.m.reveal.nextPack}</span>
               <span class="font-mono-num text-xs text-[#CBD5E1]">×{remainingSamePack}</span>
               <span
                 class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#F59E0B] text-sm font-extrabold text-[#111318]"
@@ -1827,6 +1858,7 @@
           <button
             type="button"
             onclick={() => appStore.advanceFromClimaxToSummary()}
+            data-testid={TEST_IDS.revealSummaryBtn}
             data-reveal-summary-btn
             class={`hit-target inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold transition ${
               remainingSamePack > 0
@@ -1834,7 +1866,7 @@
                 : "bg-[#181B20] text-[#F5F2EB] shadow-[0_12px_28px_rgba(24,27,32,0.26)] hover:bg-[#B84400]"
             }`}
           >
-            <span>{batch.cardsDrawn > 1 ? "查看总览" : "收下返回"}</span>
+            <span>{batch.cardsDrawn > 1 ? i18n.m.reveal.viewSummary : i18n.m.reveal.collectAndReturn}</span>
             {#if remainingSamePack === 0}
               <span aria-hidden="true">→</span>
             {/if}
@@ -1843,10 +1875,11 @@
           {#if features.ultDraftEnabled && committed.ultCharge >= ULT_CHARGE_MAX}
             <button
               type="button"
+              data-testid={TEST_IDS.packStartUltDraft}
               onclick={() => appStore.startUltDraft()}
               class="hit-target rounded-full bg-[#B84400] px-5 py-2.5 text-xs font-bold text-[#FFFFFF] shadow-sm hover:bg-[#993800]"
             >
-              释放选秀 (Q)
+              {i18n.m.reveal.launchUltDraft}
             </button>
           {/if}
         {/if}
@@ -1869,24 +1902,26 @@
     <div class="anim-ledger-enter mx-auto my-6 flex w-full max-w-[540px] flex-col gap-3 rounded-2xl border border-[#181B20]/14 bg-[#EAE4D7] p-4 text-[#5C5449]">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#181B20]/10 pb-2.5">
         <p class="text-sm font-bold text-[#181B20]">
-          {batch.cardsDrawn} 张重复卡已折算 · +{batch.totalDeltaDust} 粉尘
+          {i18n.m.reveal.allDupLedgerTitle(batch.cardsDrawn, batch.totalDeltaDust)}
         </p>
         <div class="flex items-center gap-2">
           {#if remainingSamePack > 0}
             <button
               type="button"
+              data-testid={TEST_IDS.summaryOpenAgain}
               onclick={() => appStore.openAgainFromSummary()}
               class="hit-target rounded-full bg-[#181B20] px-4 py-1.5 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
             >
-              再拆 {Math.min(batch.batchPacks, remainingSamePack)} 包
+              {i18n.m.reveal.openAgainCount(Math.min(batch.batchPacks, remainingSamePack))}
             </button>
           {/if}
           <button
             type="button"
+            data-testid={TEST_IDS.summaryReturn}
             onclick={() => appStore.finishSummary()}
             class="hit-target rounded-full border border-[#181B20]/20 bg-[#FFFFFF] px-4 py-1.5 text-xs font-bold text-[#181B20]"
           >
-            返回
+            {i18n.m.common.back}
           </button>
         </div>
       </div>
@@ -1904,7 +1939,9 @@
                 {rec.card.teamCode} · {rec.card.rarity}
               </span>
             </span>
-            <span class="shrink-0 font-mono-num text-[11px] font-semibold">+{rec.deltaDust} 尘</span>
+            <span class="shrink-0 font-mono-num text-[11px] font-semibold">
+              {i18n.m.reveal.dustGainBadge(rec.deltaDust)}
+            </span>
           </button>
         {/each}
       </div>
@@ -1914,16 +1951,16 @@
     <div class="mx-auto flex w-full max-w-[920px] flex-col items-center gap-5 px-3 py-4 sm:px-5">
       <div class="flex flex-col items-center gap-1 text-center">
         <h2 class="text-lg font-extrabold text-[#181B20]">
-          {activePackName} · {batch.cardsDrawn} 张卡
+          {i18n.m.reveal.summaryHeader(activePackName, batch.cardsDrawn)}
         </h2>
         <p class="flex flex-wrap items-center justify-center gap-2.5 font-mono-num text-xs text-[#474D57]">
-          <span>新收录 <strong class="text-[#BE123C]">{batch.newCount}</strong></span>
-          <span>+{batch.totalDeltaXp} XP</span>
+          <span>{i18n.m.reveal.summaryNewLabel} <strong class="text-[#BE123C]">{batch.newCount}</strong></span>
+          <span>+{batch.totalDeltaXp} {i18n.m.meta.xpUnit}</span>
           {#if batch.totalDeltaDust > 0}
-            <span>+{batch.totalDeltaDust} 粉尘</span>
+            <span>+{batch.totalDeltaDust} {i18n.m.common.dust}</span>
           {/if}
           {#if batch.totalDeltaPrisms > 0}
-            <span class="font-bold text-[#9A4D00]">+{batch.totalDeltaPrisms} 虹晶</span>
+            <span class="font-bold text-[#9A4D00]">+{batch.totalDeltaPrisms} {i18n.m.common.prisms}</span>
           {/if}
         </p>
       </div>
@@ -1943,9 +1980,9 @@
             imprintTag={committed.cardImprints[rec.cardId] ?? null}
             badgeNote={
               rec.deltaPrisms > 0
-                ? `+${rec.deltaPrisms} 虹晶`
+                ? i18n.m.reveal.prismGainBadge(rec.deltaPrisms)
                 : rec.deltaDust > 0
-                  ? `+${rec.deltaDust} 尘`
+                  ? i18n.m.reveal.dustGainBadge(rec.deltaDust)
                   : undefined
             }
             onclick={() => appStore.openModal({ kind: "card", card: rec.card })}
@@ -1957,29 +1994,35 @@
         {#if remainingSamePack > 0}
           <button
             type="button"
+            data-testid={TEST_IDS.summaryOpenAgain}
             onclick={() => appStore.openAgainFromSummary()}
             class="hit-target rounded-full bg-[#181B20] px-6 py-2.5 text-xs font-bold text-[#F5F2EB] shadow-sm transition hover:bg-[#B84400]"
           >
-            再拆 {Math.min(batch.batchPacks, remainingSamePack)} 包（余 {remainingSamePack}）
+            {i18n.m.reveal.openAgainWithRemaining(
+              Math.min(batch.batchPacks, remainingSamePack),
+              remainingSamePack,
+            )}
           </button>
         {/if}
 
         {#if features.ultDraftEnabled && committed.ultCharge >= ULT_CHARGE_MAX}
           <button
             type="button"
+            data-testid={TEST_IDS.packStartUltDraft}
             onclick={() => appStore.startUltDraft()}
             class="hit-target rounded-full bg-[#B84400] px-5 py-2.5 text-xs font-bold text-[#FFFFFF]"
           >
-            释放选秀 (Q)
+            {i18n.m.reveal.launchUltDraft}
           </button>
         {/if}
 
         <button
           type="button"
+          data-testid={TEST_IDS.summaryReturn}
           onclick={() => appStore.finishSummary()}
           class="hit-target rounded-full border border-[#181B20]/20 bg-[#FFFFFF] px-6 py-2.5 text-xs font-bold text-[#181B20] hover:border-[#181B20]"
         >
-          返回开包台
+          {i18n.m.reveal.returnToStage}
         </button>
       </div>
     </div>
@@ -2000,10 +2043,13 @@
 
     <div>
       <h2 class="text-lg font-extrabold text-[#181B20]">
-        本局最高光档案 · 累计已开 {fsm.sessionPacksOpened} 包
+        {i18n.m.reveal.goldenTitle(fsm.sessionPacksOpened)}
       </h2>
       <p class="mt-1 text-xs text-[#474D57]">
-        足迹横跨 {appStore.sessionDiversityCounts.eras} 个纪元 · {appStore.sessionDiversityCounts.regions} 大赛区
+        {i18n.m.reveal.goldenFootprint(
+          appStore.sessionDiversityCounts.eras,
+          appStore.sessionDiversityCounts.regions,
+        )}
       </p>
     </div>
 
@@ -2013,15 +2059,18 @@
         onclick={() => (appStore.goldenShowcaseActive = false)}
         class="hit-target rounded-full bg-[#181B20] px-5 py-2.5 text-xs font-bold text-[#F5F2EB] hover:bg-[#B84400]"
       >
-        返回开包台{totalLeft > 0 ? `（余 ${totalLeft}）` : ""}
+        {totalLeft > 0
+          ? i18n.m.reveal.returnToStageWithCount(totalLeft)
+          : i18n.m.reveal.returnToStage}
       </button>
       {#if features.scoutingBlitzEnabled}
         <button
           type="button"
+          data-testid={TEST_IDS.packStartBlitz}
           onclick={() => appStore.startScoutingBlitz()}
           class="hit-target rounded-full bg-[#B84400] px-5 py-2.5 text-xs font-bold text-[#FFFFFF]"
         >
-          球探快闪赚包
+          {i18n.m.reveal.blitzEarnPacks}
         </button>
       {/if}
       {#if appStore.unlocked.supplyAndForge}
@@ -2030,7 +2079,7 @@
           onclick={() => appStore.navigate("/supply")}
           class="hit-target rounded-full border border-[#181B20]/20 bg-[#FFFFFF] px-5 py-2.5 text-xs font-bold text-[#181B20]"
         >
-          前往补给站
+          {i18n.m.reveal.goToSupply}
         </button>
       {/if}
     </div>

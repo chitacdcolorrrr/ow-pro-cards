@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { PackDefinition, ResolvedPackOdds } from "@ow-pro-cards/core";
   import { CARD_H, CARD_W, getBackContours } from "../card-v5.js";
-  import { PACK_VISUAL_META } from "../format.js";
+  import { getPackVisualMeta } from "../format.js";
+  import { i18n } from "../i18n/index.svelte.js";
 
   interface Props {
     pack: PackDefinition;
@@ -26,10 +27,16 @@
   }: Props = $props();
 
   const uid = $props.id();
-  const pv = $derived(PACK_VISUAL_META[pack.id] ?? PACK_VISUAL_META["ow-core"]!);
+  const pv = $derived(getPackVisualMeta(pack.id));
   const isMini = $derived(size === "mini");
   const isHero = $derived(size === "hero");
   const showUrDot = $derived(odds ? odds.urPoolPolicy !== "cap_ssr" : true);
+  const brandMark = $derived(
+    i18n.ready ? i18n.m.meta.brandMark : i18n.boot.brandMark,
+  );
+  const brandSub = $derived(
+    i18n.ready ? i18n.m.meta.brandSub : i18n.boot.brandSub,
+  );
 
   function hashPackSeed(id: string): number {
     let h = 2166136261;
@@ -42,75 +49,13 @@
 
   const contours = $derived(getBackContours(hashPackSeed(pack.id)));
   const contourGradId = $derived(`pack-topo-grad-${uid}`);
-
-  const shortTitle = $derived.by(() => {
-    switch (pack.id) {
-      case "ow-core":
-        return "CORE";
-      case "ow-elite":
-        return "ELITE";
-      case "region-kr":
-        return "KR";
-      case "region-na":
-        return "NA";
-      case "region-emea":
-        return "EMEA";
-      case "region-cn":
-        return "CN";
-      case "region-apac":
-        return "APAC";
-      case "era-apex-owl":
-        return "16–23";
-      case "era-owcs":
-        return "OWCS";
-      case "role-tank":
-        return "TANK";
-      case "role-damage":
-        return "DMG";
-      case "role-support":
-        return "SUP";
-      default:
-        return pv.seriesCode.split("·")[0]?.trim() ?? "OW";
-    }
-  });
-
-  const heroCode = $derived.by(() => {
-    switch (pack.id) {
-      case "ow-core":
-        return "CORE";
-      case "ow-elite":
-        return "ELITE";
-      case "region-kr":
-        return "KOREA";
-      case "region-na":
-        return "N. AMERICA";
-      case "region-emea":
-        return "EMEA";
-      case "region-cn":
-        return "CHINA";
-      case "region-apac":
-        return "APAC";
-      case "era-apex-owl":
-        return "APEX·OWL";
-      case "era-owcs":
-        return "OWCS";
-      case "role-tank":
-        return "TANK";
-      case "role-damage":
-        return "DAMAGE";
-      case "role-support":
-        return "SUPPORT";
-      default:
-        return shortTitle;
-    }
-  });
 </script>
 
 {#snippet heroTopPart()}
   <div class="pack-foil-top-part relative flex w-full shrink-0 flex-col select-none">
     <div class="pack-crimp-top" aria-hidden="true"></div>
     <div
-      class="pack-foil-tear-band relative flex w-full items-center justify-between overflow-hidden px-3"
+      class="pack-foil-tear-band relative flex w-full items-center justify-between gap-1.5 overflow-hidden px-3"
       style={`--pack-accent:${pv.accent};--pack-foil-tint:${pv.foilTint};`}
     >
       <div class="pack-foil-micro-brush" aria-hidden="true"></div>
@@ -119,12 +64,12 @@
         <div class="pack-foil-top-sheen" aria-hidden="true"></div>
       {/if}
 
-      <span class="pack-tear-code pointer-events-none relative z-10 font-mono-num text-[11px] font-bold tracking-[0.14em] text-[#CBD5E1]">
+      <span class="pack-tear-code pointer-events-none relative z-10 min-w-0 truncate font-mono-num text-[11px] font-bold tracking-[0.14em] text-[#CBD5E1]">
         {pv.seriesCode}
       </span>
 
-      <span class="pack-tear-label pointer-events-none relative z-10 font-mono-num text-[11px] font-bold tracking-[0.18em] text-[#F8FAFC]">
-        TEAR ▸
+      <span class="pack-tear-label pointer-events-none relative z-10 shrink-0 whitespace-nowrap font-mono-num text-[11px] font-bold tracking-[0.14em] text-[#F8FAFC]">
+        {i18n.ready ? i18n.m.packFoil.tearLabel : "TEAR ▸"}
       </span>
 
       <!-- Crisp perforated dotted tear line flush along seam bottom -->
@@ -200,13 +145,13 @@
         <div class="pack-foil-hotspot" aria-hidden="true"></div>
       {/if}
 
-      <!-- Top micro imprint (drops Chinese suffix cleanly at compact pack widths to prevent truncation) -->
+      <!-- Top micro imprint (drops Chinese sub-brand cleanly at compact pack widths to prevent truncation) -->
       <div class="relative z-10 flex w-full items-center justify-between gap-2 pl-[10.5%] pr-[6.5%] pt-[5%]">
         <span class="pack-brand-mark truncate font-mono-num text-[11px] font-bold tracking-[0.12em] text-[#CBD5E1]">
-          OVERTIME<span class="pack-brand-zh"> · 加时纪</span>
+          {brandMark}{#if i18n.locale === "zh" && brandSub}<span class="pack-brand-zh"> · {brandSub}</span>{/if}
         </span>
         <span class="pack-cards-pill shrink-0 rounded-full bg-[#F8FAFC]/94 px-2 py-0.5 font-mono-num text-[11px] font-extrabold leading-none text-[#111318]">
-          3 CARDS
+          {i18n.ready ? i18n.m.packFoil.cardsPill(pack.cardsPerPack) : `${pack.cardsPerPack}`}
         </span>
       </div>
 
@@ -231,8 +176,8 @@
             {pv.shortTag}
           </span>
 
-          <span class="pack-hero-title mt-1 font-display font-extrabold leading-[0.94] tracking-[0.06em]">
-            {heroCode}
+          <span class="pack-hero-title mt-1 max-w-full truncate font-display font-extrabold leading-[0.94] tracking-[0.06em]">
+            {pv.foilHero}
           </span>
 
           <span
@@ -242,7 +187,7 @@
           ></span>
 
           <span class="pack-hero-subtitle mt-1.5 max-w-full truncate font-bold tracking-[0.05em] text-[#E2E8F0]">
-            {pack.name}
+            {pv.name}
           </span>
         </div>
       </div>
@@ -301,7 +246,7 @@
     <div
       style={`--pack-accent:${pv.accent};--pack-foil-tint:${pv.foilTint};`}
       class={`pack-foil-surface relative flex flex-col items-center justify-between overflow-hidden text-[#F5F2EB] ${
-        isMini ? "pack-mini-body px-1.5 py-1" : "h-[104px] px-2 py-2"
+        isMini ? "pack-mini-body px-0.5 py-1" : "h-[104px] px-2 py-2"
       } ${active ? "ring-2 ring-[#F06A00]" : "ring-1 ring-white/14"}`}
     >
       <div class="pack-foil-micro-brush" aria-hidden="true"></div>
@@ -316,7 +261,7 @@
 
       <!-- Left accent foil ribbon -->
       <span
-        class={`pointer-events-none absolute top-0 bottom-0 left-1 ${isMini ? "w-[2.5px]" : "w-[4px]"}`}
+        class={`pointer-events-none absolute top-0 bottom-0 ${isMini ? "left-0.5 w-[2px]" : "left-1 w-[4px]"}`}
         style={`background:${pv.accent};`}
         aria-hidden="true"
       ></span>
@@ -350,8 +295,8 @@
 
       <!-- Clean Swiss typographic stamp (zero compass icon) -->
       <div
-        class={`relative z-10 my-auto flex w-full flex-col items-center justify-center pl-1 ${
-          isMini ? "pt-1.5" : "pt-2.5"
+        class={`relative z-10 my-auto flex w-full flex-col items-center justify-center ${
+          isMini ? "pl-[3px] pt-1.5" : "pl-1 pt-2.5"
         }`}
       >
         <span
@@ -360,15 +305,15 @@
           aria-hidden="true"
         ></span>
         <span
-          class={`font-display font-extrabold leading-none tracking-wider text-[#F8FAFC] ${
-            isMini ? "text-[12px]" : "text-[17px]"
+          class={`max-w-full truncate font-display font-extrabold leading-none text-[#F8FAFC] ${
+            isMini ? "text-[11px] tracking-normal" : "text-[17px] tracking-wider"
           }`}
         >
-          {shortTitle}
+          {pv.foilShort}
         </span>
         {#if !isMini}
-          <span class="mt-1 font-mono-num text-[11px] font-bold leading-none text-[#CBD5E1]">
-            {pv.shortTag.slice(0, 4)}
+          <span class="mt-1 max-w-full truncate font-mono-num text-[11px] font-bold leading-none text-[#CBD5E1]">
+            {pv.shelfCode}
           </span>
         {/if}
       </div>

@@ -17,6 +17,7 @@ import {
   applyActiveSupplyCdr,
   applyScoutingBlitzReward,
   applyXpAndLevelUp,
+  buildRedactedScoutNote,
   claimRestedHarvestPack,
   claimUltDraftChoice,
   computeCardDuplicateDust,
@@ -601,5 +602,83 @@ describe("D2-A dual-layer Supply, D3-A 3-clue Blitz, F4 persistent Ult & D5-A Fo
     );
     expect(trophyRes.newlyUnlocked).toContain("unlucky_24");
     expect(trophyRes.newlyUnlocked).toContain("double_gold_batch");
+  });
+
+  it("supports i18n structured params across Blitz redaction, Supply hints, Ult tags, Roster reactions & Coach Brief", () => {
+    const rng = createMulberry32(888);
+    const sampleCard = catalog.cards[0]!;
+    const cardWithNote = {
+      ...sampleCard,
+      handle: "Proper",
+      realName: "Kim Dong-hyun",
+      scoutNote: "Proper (Kim Dong-hyun) dominated OWL 2022.",
+    };
+    const redactedEn = buildRedactedScoutNote(cardWithNote, {
+      redactionToken: "[REDACTED]",
+    });
+    expect(redactedEn).toBe("[REDACTED] ([REDACTED]) dominated OWL 2022.");
+
+    const cardNoNote = { ...cardWithNote, scoutNote: undefined };
+    const redactedFallback = buildRedactedScoutNote(cardNoNote, {
+      redactionToken: "[OCULTO]",
+      fallbackScoutNote: "Proper destaca en OWCS.",
+    });
+    expect(redactedFallback).toBe("[OCULTO] destaca en OWCS.");
+
+    const blitzEs = generateScoutingBlitz(catalog, rng, 1_700_000_000_000, 0, {
+      redactionToken: "[OCULTO]",
+      fallbackScoutNote: (c) => `${c.handle} · perfil competitivo ${c.era}.`,
+    });
+    expect(blitzEs.questions).toHaveLength(3);
+    for (const q of blitzEs.questions) {
+      expect(q.clues.tier3.redactedScoutNote.toLowerCase()).not.toContain(
+        q.targetHandle.toLowerCase(),
+      );
+    }
+
+    const t0 = 1_700_000_000_000;
+    const baseState = createInitialState(t0, rng);
+    const hint = computeSupplyShelfHint("ow-core", baseState, catalog, []);
+    expect(hint.kind).toBe("unowned_rate");
+    expect(hint.params?.poolSize).toBeGreaterThan(0);
+
+    const ultTag = computeUltSetFitTag(sampleCard, baseState, catalog, []);
+    expect(ultTag.params).toBeDefined();
+
+    const krUrs = catalog.cards.filter((c) => c.region === "KR" && c.rarity === "UR");
+    const t1 = krUrs.find((c) => c.eligibleRoles.includes("TANK"))!;
+    const d1 = krUrs.find((c) => c.playerId !== t1.playerId && c.eligibleRoles.includes("DAMAGE"))!;
+    const d2 = krUrs.find((c) => c.playerId !== t1.playerId && c.playerId !== d1.playerId && c.eligibleRoles.includes("DAMAGE"))!;
+    const s1 = catalog.cards.find((c) => c.region === "KR" && c.subRole === "Main Support" && ![t1.playerId, d1.playerId, d2.playerId].includes(c.playerId))!;
+    const s2 = catalog.cards.find((c) => c.region === "KR" && c.subRole === "Flex Support" && ![t1.playerId, d1.playerId, d2.playerId, s1.playerId].includes(c.playerId))!;
+    const roster: DreamRosterState = {
+      format: "5v5",
+      rosterName: "My Dream 5v5",
+      slots: { T1: t1.id, T2: null, D1: d1.id, D2: d2.id, S1: s1.id, S2: s2.id },
+    };
+    const val = validateDreamRoster(
+      roster,
+      { [t1.id]: 1, [d1.id]: 1, [d2.id]: 1, [s1.id]: 1, [s2.id]: 1 },
+      catalog,
+    );
+    expect(val.activeReactions.length).toBeGreaterThan(0);
+    for (const rx of val.activeReactions) {
+      expect(rx.params).toBeDefined();
+    }
+    const brief = generateNostalgiaCoachBrief(roster, val, catalog);
+    expect(brief.params?.isEmpty).toBe(false);
+    expect(brief.params?.filledCount).toBe(5);
+    expect(brief.params?.anchorHandle).toBeTruthy();
+
+    const emptyBrief = generateNostalgiaCoachBrief(
+      { format: "5v5", rosterName: "Empty", slots: { T1: null, T2: null, D1: null, D2: null, S1: null, S2: null } },
+      validateDreamRoster(
+        { format: "5v5", rosterName: "Empty", slots: { T1: null, T2: null, D1: null, D2: null, S1: null, S2: null } },
+        {},
+        catalog,
+      ),
+      catalog,
+    );
+    expect(emptyBrief.params?.isEmpty).toBe(true);
   });
 });

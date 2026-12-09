@@ -68,7 +68,7 @@ const ExpArmsStripSchema = v.object({
 const TelemetryContextStrictSchema = v.strictObject({
   vp: v.picklist(["mobile", "tablet", "desktop"]),
   input: v.picklist(["touch", "mouse", "hybrid"]),
-  lang: v.picklist(["zh", "en", "other"]),
+  lang: v.picklist(["zh", "en", "es", "other"]),
   audio: v.boolean(),
   fast: v.boolean(),
   reduced_motion: v.boolean(),
@@ -78,7 +78,7 @@ const TelemetryContextStrictSchema = v.strictObject({
 const TelemetryContextStripSchema = v.object({
   vp: v.picklist(["mobile", "tablet", "desktop"]),
   input: v.picklist(["touch", "mouse", "hybrid"]),
-  lang: v.picklist(["zh", "en", "other"]),
+  lang: v.picklist(["zh", "en", "es", "other"]),
   audio: v.boolean(),
   fast: v.boolean(),
   reduced_motion: v.boolean(),

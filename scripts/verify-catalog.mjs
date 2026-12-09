@@ -10,9 +10,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-const CATALOG_PATH = path.join(ROOT, "apps", "web", "public", "data", "catalog-v1.json");
-const SYNERGIES_PATH = path.join(ROOT, "apps", "web", "public", "data", "synergies-v1.json");
-const FOLIOS_PATH = path.join(ROOT, "apps", "web", "public", "data", "folios-v1.json");
+const DATA_DIR = path.join(ROOT, "apps", "web", "public", "data");
+const CATALOG_PATH = path.join(DATA_DIR, "catalog-v1.json");
+const SYNERGIES_PATH = path.join(DATA_DIR, "synergies-v1.json");
+const FOLIOS_PATH = path.join(DATA_DIR, "folios-v1.json");
+const I18N_LOCALES = ["en", "es"];
+const MAX_SIDECAR_BROTLI_BYTES = 12 * 1024;
 const PATTERNS_PATH = path.join(ROOT, "apps", "web", "src", "lib", "assets", "card-patterns.ts");
 const BRAND_ICONS_PATH = path.join(ROOT, "apps", "web", "src", "lib", "assets", "brand-icons.ts");
 const CORE_DIST_PATH = path.join(ROOT, "packages", "core", "dist", "index.js");
@@ -117,6 +120,12 @@ async function run() {
   assert(fs.existsSync(CATALOG_PATH), `Missing ${CATALOG_PATH}`);
   assert(fs.existsSync(SYNERGIES_PATH), `Missing ${SYNERGIES_PATH}`);
   assert(fs.existsSync(FOLIOS_PATH), `Missing ${FOLIOS_PATH}`);
+  for (const loc of I18N_LOCALES) {
+    const catPath = path.join(DATA_DIR, `catalog-i18n-${loc}-v1.json`);
+    const folPath = path.join(DATA_DIR, `folios-i18n-${loc}-v1.json`);
+    assert(fs.existsSync(catPath), `Missing ${catPath}`);
+    assert(fs.existsSync(folPath), `Missing ${folPath}`);
+  }
   assert(fs.existsSync(PATTERNS_PATH), `Missing ${PATTERNS_PATH}`);
   assert(fs.existsSync(BRAND_ICONS_PATH), `Missing ${BRAND_ICONS_PATH}`);
   if (failures.length) {
@@ -406,6 +415,150 @@ async function run() {
   }
   assert(allSameCount >= 12 && allDiffCount >= 10, `Micro-Folios dual symmetry imbalanced: all_same=${allSameCount}, all_different=${allDiffCount}`);
 
+  // 7c. Verify i18n sidecar JSONs (catalog-i18n-{en,es}-v1.json & folios-i18n-{en,es}-v1.json)
+  const cjkRe = /[\u4e00-\u9fff]/;
+  const curatedCards = cards.filter((c) => c.ratingSource === "curated");
+  const curatedIdSet = new Set(curatedCards.map((c) => c.id));
+  const sidecarBrReport = [];
+
+  for (const loc of I18N_LOCALES) {
+    // Catalog i18n sidecar
+    const catFile = `catalog-i18n-${loc}-v1.json`;
+    const catRaw = fs.readFileSync(path.join(DATA_DIR, catFile), "utf8");
+    const catBr = brotliSize(catRaw);
+    sidecarBrReport.push(`${catFile}=${catBr} B (${(catBr / 1024).toFixed(2)} KB <= 12 KB)`);
+    assert(catBr <= MAX_SIDECAR_BROTLI_BYTES, `${catFile} Brotli ${catBr} B exceeds 12 KB (${MAX_SIDECAR_BROTLI_BYTES} B)`);
+    assert(!cjkRe.test(catRaw), `${catFile} contains unexpected CJK characters`);
+    assert(!forbiddenUrlRe.test(catRaw), `${catFile} contains forbidden URL/image/trademark string`);
+
+    const catSidecar = JSON.parse(catRaw);
+    assert(catSidecar.schemaVersion === 1, `${catFile} schemaVersion must be 1`);
+    assert(catSidecar.locale === loc, `${catFile} locale expected "${loc}", got "${catSidecar.locale}"`);
+    assert(catSidecar.cards && typeof catSidecar.cards === "object" && !Array.isArray(catSidecar.cards), `${catFile} missing cards map`);
+    assert(catSidecar.synergies && typeof catSidecar.synergies === "object" && !Array.isArray(catSidecar.synergies), `${catFile} missing synergies map`);
+
+    const sidecarCardIds = Object.keys(catSidecar.cards || {});
+    assert(
+      sidecarCardIds.length === curatedCards.length,
+      `${catFile} curated card count mismatch: ${sidecarCardIds.length} vs ${curatedCards.length}`
+    );
+    for (const cid of sidecarCardIds) {
+      assert(curatedIdSet.has(cid), `${catFile} contains unknown/non-curated card id "${cid}"`);
+    }
+    for (const c of curatedCards) {
+      const entry = catSidecar.cards?.[c.id];
+      assert(Boolean(entry && typeof entry === "object"), `${catFile} missing curated card "${c.id}"`);
+      if (!entry) continue;
+      const baseHonorsLen = Array.isArray(c.honors) ? c.honors.length : 0;
+      if (baseHonorsLen > 0) {
+        assert(
+          Array.isArray(entry.honors) && entry.honors.length === baseHonorsLen,
+          `${catFile} honors length mismatch on "${c.id}": got ${entry.honors?.length}, expected ${baseHonorsLen}`
+        );
+        for (const h of entry.honors || []) {
+          assert(typeof h === "string" && h.trim().length > 0, `${catFile} empty/non-string honor on "${c.id}"`);
+          assert(!cjkRe.test(h), `${catFile} CJK character in honor on "${c.id}": "${h}"`);
+          assert(!forbiddenUrlRe.test(h), `${catFile} forbidden string in honor on "${c.id}": "${h}"`);
+        }
+      } else {
+        assert(
+          entry.honors === undefined || (Array.isArray(entry.honors) && entry.honors.length === 0),
+          `${catFile} unexpected honors on "${c.id}"`
+        );
+      }
+      if (c.scoutNote) {
+        assert(
+          typeof entry.scoutNote === "string" && entry.scoutNote.trim().length > 0,
+          `${catFile} missing/empty scoutNote on "${c.id}"`
+        );
+        if (typeof entry.scoutNote === "string") {
+          assert(!cjkRe.test(entry.scoutNote), `${catFile} CJK character in scoutNote on "${c.id}"`);
+          assert(!forbiddenUrlRe.test(entry.scoutNote), `${catFile} forbidden string in scoutNote on "${c.id}"`);
+        }
+      } else {
+        assert(
+          entry.scoutNote === undefined || entry.scoutNote === null,
+          `${catFile} unexpected scoutNote on "${c.id}" (base has none)`
+        );
+      }
+    }
+
+    const sidecarSynIds = Object.keys(catSidecar.synergies || {});
+    assert(
+      sidecarSynIds.length === synergies.length,
+      `${catFile} synergy count mismatch: ${sidecarSynIds.length} vs ${synergies.length}`
+    );
+    for (const sid of sidecarSynIds) {
+      assert(synById.has(sid), `${catFile} contains unknown synergy id "${sid}"`);
+    }
+    for (const syn of synergies) {
+      const entry = catSidecar.synergies?.[syn.id];
+      assert(Boolean(entry && typeof entry === "object"), `${catFile} missing synergy "${syn.id}"`);
+      if (!entry) continue;
+      assert(typeof entry.name === "string" && entry.name.trim().length > 0, `${catFile} empty synergy name on "${syn.id}"`);
+      assert(
+        typeof entry.description === "string" && entry.description.trim().length > 0,
+        `${catFile} empty synergy description on "${syn.id}"`
+      );
+      if (typeof entry.name === "string") {
+        assert(!cjkRe.test(entry.name) && !forbiddenUrlRe.test(entry.name), `${catFile} invalid synergy name on "${syn.id}"`);
+      }
+      if (typeof entry.description === "string") {
+        assert(
+          !cjkRe.test(entry.description) && !forbiddenUrlRe.test(entry.description),
+          `${catFile} invalid synergy description on "${syn.id}"`
+        );
+      }
+    }
+
+    // Folios i18n sidecar
+    const folFile = `folios-i18n-${loc}-v1.json`;
+    const folRaw = fs.readFileSync(path.join(DATA_DIR, folFile), "utf8");
+    const folBr = brotliSize(folRaw);
+    sidecarBrReport.push(`${folFile}=${folBr} B (${(folBr / 1024).toFixed(2)} KB <= 12 KB)`);
+    assert(folBr <= MAX_SIDECAR_BROTLI_BYTES, `${folFile} Brotli ${folBr} B exceeds 12 KB (${MAX_SIDECAR_BROTLI_BYTES} B)`);
+    assert(!cjkRe.test(folRaw), `${folFile} contains unexpected CJK characters`);
+    assert(!forbiddenUrlRe.test(folRaw), `${folFile} contains forbidden URL/image/trademark string`);
+
+    const folSidecar = JSON.parse(folRaw);
+    assert(folSidecar.schemaVersion === 1, `${folFile} schemaVersion must be 1`);
+    assert(folSidecar.locale === loc, `${folFile} locale expected "${loc}", got "${folSidecar.locale}"`);
+    assert(folSidecar.folios && typeof folSidecar.folios === "object" && !Array.isArray(folSidecar.folios), `${folFile} missing folios map`);
+
+    const sidecarFolioIds = Object.keys(folSidecar.folios || {});
+    assert(
+      sidecarFolioIds.length === folios.length,
+      `${folFile} folio count mismatch: ${sidecarFolioIds.length} vs ${folios.length}`
+    );
+    for (const fid of sidecarFolioIds) {
+      assert(folioIdSet.has(fid), `${folFile} contains unknown folio id "${fid}"`);
+    }
+    for (const f of folios) {
+      const entry = folSidecar.folios?.[f.id];
+      assert(Boolean(entry && typeof entry === "object"), `${folFile} missing folio "${f.id}"`);
+      if (!entry) continue;
+      assert(typeof entry.title === "string" && entry.title.trim().length > 0, `${folFile} empty title on "${f.id}"`);
+      assert(typeof entry.subtitle === "string" && entry.subtitle.trim().length > 0, `${folFile} empty subtitle on "${f.id}"`);
+      assert(
+        Array.isArray(entry.slotLabels) && entry.slotLabels.length === f.cardIds.length,
+        `${folFile} slotLabels length mismatch on "${f.id}": got ${entry.slotLabels?.length}, expected ${f.cardIds.length}`
+      );
+      for (const lbl of entry.slotLabels || []) {
+        assert(typeof lbl === "string" && lbl.trim().length > 0, `${folFile} empty slotLabel on "${f.id}"`);
+        assert(!cjkRe.test(lbl) && !forbiddenUrlRe.test(lbl), `${folFile} invalid slotLabel on "${f.id}": "${lbl}"`);
+      }
+      assert(
+        typeof entry.curatorEssay === "string" && entry.curatorEssay.trim().length >= 25,
+        `${folFile} missing/short curatorEssay on "${f.id}"`
+      );
+      for (const str of [entry.title, entry.subtitle, entry.curatorEssay]) {
+        if (typeof str === "string") {
+          assert(!cjkRe.test(str) && !forbiddenUrlRe.test(str), `${folFile} invalid text on "${f.id}"`);
+        }
+      }
+    }
+  }
+
   // 8. Verify SVG Assets (card-patterns.ts & brand-icons.ts)
   const patternsSource = fs.readFileSync(PATTERNS_PATH, "utf8");
   const patternsBr = brotliSize(patternsSource);
@@ -451,6 +604,7 @@ async function run() {
   console.log(`  Total cards: ${cards.length} (UR=${urCards.length}, Curated=${cards.filter((c) => c.ratingSource === "curated").length}, Career=${cards.filter((c) => c.edition === "CAREER").length})`);
   console.log(`  Synergies: ${synergies.length} (0 broken links)`);
   console.log(`  Brotli sizes: catalog-v1.json=${catalogBr} B (${(catalogBr / 1024).toFixed(2)} KB <= 20 KB) | 24 SVG=${svgOnlyBr} B (${(svgOnlyBr / 1024).toFixed(2)} KB <= 18 KB) | card-patterns.ts=${patternsBr} B | hqh SVG=${hqhBytes} B (< 600 B)`);
+  console.log(`  i18n sidecars: ${sidecarBrReport.join(" | ")}`);
   console.log(`  Core decode interop: ${coreDecodeStatus}`);
   console.log(`  Pool depth & urPoolPolicy matrix:`);
   for (const p of poolSummary) {

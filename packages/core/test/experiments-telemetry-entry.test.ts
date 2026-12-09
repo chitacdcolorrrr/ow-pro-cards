@@ -257,13 +257,18 @@ describe("telemetry strict 8-event + survey Valibot validation (anti-PII)", () =
     ],
   };
 
-  it("accepts all 8 valid event types and checks UTF-8 byte length", () => {
+  it("accepts all 8 valid event types, es telemetry lang, and checks UTF-8 byte length", () => {
     const res = validateTelemetryBatch(validBatch);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.payload.events).toHaveLength(8);
       expect(res.byteLength).toBeLessThan(MAX_TELEMETRY_BATCH_BYTES);
     }
+    const esRes = validateTelemetryBatch({
+      ...validBatch,
+      ctx: { ...validBatch.ctx, lang: "es" },
+    });
+    expect(esRes.ok).toBe(true);
     expect(utf8ByteLength("abc中文🚀")).toBe(3 + 6 + 4);
   });
 

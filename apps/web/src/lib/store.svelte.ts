@@ -29,6 +29,7 @@ import {
   startTearing,
   updateTearProgress,
   type BookmarkedGoal,
+  type CatalogAttribution,
   type CatalogIndex,
   type ColumnarCatalogV1,
   type CommittedState,
@@ -49,6 +50,7 @@ import {
   type ScoutingBlitzSession,
   type SessionEndTrigger,
   type SurveyPayload,
+  type SynergyBond,
   type TearMethod,
   type UltDraftSession,
 } from "@ow-pro-cards/core";
@@ -59,7 +61,23 @@ import {
 } from "@ow-pro-cards/core/initial-state";
 import { EffectController, LazyAudioFacade } from "./audio-facade.js";
 import type { SafeAudioEngine } from "./audio-core.js";
-import { RARITY_META } from "./format.js";
+import {
+  RARITY_META,
+  formatHeroName,
+  formatImprintLabel,
+  formatSeasonLabel,
+  formatSubRole,
+  formatTeamName,
+  getPackName,
+} from "./format.js";
+import {
+  detectInitialLocale,
+  i18n,
+  initI18n,
+  type CatalogI18nV1,
+  type FoliosI18nV1,
+  type Locale,
+} from "./i18n/index.svelte.js";
 import { StorageAdapter, type StorageStatus } from "./storage.js";
 import { TelemetryClient, detectTelemetryContext } from "./telemetry.js";
 
@@ -203,10 +221,28 @@ export class AppStore {
   binderSynergyFilter = $state<string | null>(null);
 
   // Infrastructure & feedback
-  storageStatus = $state<StorageStatus>({ memoryOnly: false, warningMessage: null });
+  storageStatus = $state<StorageStatus>({
+    memoryOnly: false,
+    warningCode: null,
+    warningMessage: null,
+  });
   storageWarningDismissed = $state(false);
   toasts = $state<ToastItem[]>([]);
   telemetryRev = $state(0);
+
+  // Immutable base catalog & folios + per-locale sidecar caches (zero save mutation on locale switch)
+  private baseCatalogData: {
+    cards: PlayerCard[];
+    synergies: SynergyBond[];
+    license?: string;
+    attribution?: CatalogAttribution;
+  } | null = null;
+  private baseCatalogIndex: CatalogIndex | null = null;
+  private catalogI18nCache = new Map<"en" | "es", CatalogI18nV1>();
+  private baseFolios: MicroFolio[] = [];
+  private foliosI18nCache = new Map<"en" | "es", FoliosI18nV1>();
+  private localeSyncSeq = 0;
+  private unsubLocaleChange: (() => void) | null = null;
 
   // Single-item micro-survey prompt state (strictly SUMMARY-only for ur_excitement, F1/V-F2!)
   pendingSurveyPrompt = $state<SurveyPayload["prompt_id"] | null>(null);
@@ -250,6 +286,9 @@ export class AppStore {
     this.storage = new StorageAdapter((status) => {
       this.storageStatus = status;
     });
+    this.unsubLocaleChange = i18n.onLocaleChange((loc) =>
+      this.syncDataSidecarsForLocale(loc),
+    );
     this.telemetry = new TelemetryClient({
       getContext: () =>
         detectTelemetryContext({
@@ -258,6 +297,7 @@ export class AppStore {
             this.committed.preferences.audioVolume > 0,
           fastMode: this.committed.preferences.fastMode,
           returningLocal: this.returningLocal,
+          locale: i18n.locale,
         }),
       onChange: () => {
         this.telemetryRev += 1;
@@ -322,15 +362,135 @@ export class AppStore {
     return this.metaCoreMod;
   }
 
+  private async fetchSidecar<T extends { schemaVersion: 1 }>(
+    kind: "catalog" | "folios",
+    locale: "en" | "es",
+    cache: Map<"en" | "es", T>,
+    field: "cards" | "folios",
+  ): Promise<T | null> {
+    const hit = cache.get(locale);
+    if (hit) return hit;
+    try {
+      const res = await fetch(`/data/${kind}-i18n-${locale}-v1.json`, { credentials: "omit" });
+      if (!res.ok) return null;
+      const data = (await res.json()) as T & Record<string, unknown>;
+      if (data?.schemaVersion === 1 && data[field] && typeof data[field] === "object") {
+        cache.set(locale, data);
+        return data;
+      }
+    } catch {
+      // Fall back silently to base dataset
+    }
+    return null;
+  }
+
+  /** Pure non-mutating overlay: never touches committed save/collection/pity/pendingRevealBatch. */
+  private applyCatalogOverlay(locale: Locale): void {
+    const base = this.baseCatalogData;
+    if (!base || !this.baseCatalogIndex) return;
+    const sidecar = locale === "zh" ? null : this.catalogI18nCache.get(locale);
+    this.catalog = !sidecar
+      ? this.baseCatalogIndex
+      : buildCatalogIndex(
+          base.cards.map((c) => {
+            const ov = sidecar.cards[c.id];
+            return ov
+              ? {
+                  ...c,
+                  ...(ov.honors !== undefined && { honors: ov.honors }),
+                  ...(ov.scoutNote !== undefined && { scoutNote: ov.scoutNote }),
+                }
+              : c;
+          }),
+          base.synergies.map((b) => {
+            const ov = sidecar.synergies[b.id];
+            return ov ? { ...b, name: ov.name, description: ov.description } : b;
+          }),
+          { license: base.license, attribution: base.attribution },
+        );
+
+    const byId = this.catalog.cardById;
+    if (this.activeModal?.kind === "card") {
+      const c = byId.get(this.activeModal.card.id);
+      if (c) this.activeModal = { kind: "card", card: c };
+    }
+    if (this.sessionPeakCard) {
+      this.sessionPeakCard = byId.get(this.sessionPeakCard.id) ?? this.sessionPeakCard;
+    }
+    if (this.ultDraft) {
+      this.ultDraft = {
+        ...this.ultDraft,
+        choices: this.ultDraft.choices.map((c) => byId.get(c.id) ?? c) as [
+          PlayerCard,
+          PlayerCard,
+          PlayerCard,
+        ],
+      };
+    }
+    if (this.fsm.batch) {
+      this.fsm = {
+        ...this.fsm,
+        batch: {
+          ...this.fsm.batch,
+          cards: this.fsm.batch.cards.map((rec) => {
+            const c = byId.get(rec.cardId);
+            return c ? { ...rec, card: c } : rec;
+          }),
+        },
+      };
+    }
+  }
+
+  private applyFoliosOverlay(locale: Locale): void {
+    if (!this.baseFolios.length) return;
+    const sidecar = locale === "zh" ? null : this.foliosI18nCache.get(locale);
+    this.folios = !sidecar
+      ? this.baseFolios
+      : this.baseFolios.map((f) => {
+          const ov = sidecar.folios[f.id];
+          return ov ? { ...f, ...ov } : f;
+        });
+    if (this.completedFolioOnClimax) {
+      this.completedFolioOnClimax =
+        this.folios.find((f) => f.id === this.completedFolioOnClimax!.id) ??
+        this.completedFolioOnClimax;
+    }
+  }
+
+  private async syncDataSidecarsForLocale(locale: Locale): Promise<void> {
+    const seq = ++this.localeSyncSeq;
+    if (locale !== "zh") {
+      await Promise.all([
+        this.baseCatalogData &&
+          this.fetchSidecar("catalog", locale, this.catalogI18nCache, "cards"),
+        this.foliosLoaded &&
+          this.fetchSidecar("folios", locale, this.foliosI18nCache, "folios"),
+      ]);
+    }
+    if (seq !== this.localeSyncSeq) return;
+    this.applyCatalogOverlay(locale);
+    this.applyFoliosOverlay(locale);
+  }
+
+  /** Switch active UI & data locale seamlessly without mutating save state. */
+  async setLocale(locale: Locale): Promise<void> {
+    await i18n.setLocale(locale);
+  }
+
   async ensureFoliosLoaded(): Promise<void> {
     if (this.foliosLoaded || this.foliosLoading) return;
     this.foliosLoading = true;
     try {
-      const res = await fetch("/data/folios-v1.json", { credentials: "omit" });
+      const loc = i18n.locale;
+      const [res] = await Promise.all([
+        fetch("/data/folios-v1.json?v=2", { credentials: "omit" }),
+        loc !== "zh" && this.fetchSidecar("folios", loc, this.foliosI18nCache, "folios"),
+      ]);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const payload = (await res.json()) as FoliosPayloadV1;
       if (Array.isArray(payload.folios)) {
-        this.folios = payload.folios;
+        this.baseFolios = payload.folios;
+        this.applyFoliosOverlay(i18n.locale);
       }
       this.foliosLoaded = true;
     } catch {
@@ -355,21 +515,45 @@ export class AppStore {
       }
     }
 
-    // Load columnar catalog JSON (frozen <= 20 KB br)
+    const initialLocale = detectInitialLocale();
+
+    // Load UI locale chunk, frozen columnar catalog JSON, and optional locale sidecar in parallel!
     try {
-      const res = await fetch("/data/catalog-v1.json", { credentials: "omit" });
+      const [, res] = await Promise.all([
+        initI18n(),
+        fetch("/data/catalog-v1.json?v=2", { credentials: "omit" }),
+        initialLocale !== "zh" &&
+          this.fetchSidecar("catalog", initialLocale, this.catalogI18nCache, "cards"),
+      ]);
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
       const wire = (await res.json()) as ColumnarCatalogV1;
       const decoded = decodeColumnarCatalog(wire);
-      this.catalog = buildCatalogIndex(decoded.cards, decoded.synergies, {
+      this.baseCatalogData = {
+        cards: decoded.cards,
+        synergies: decoded.synergies,
+        license: decoded.license,
+        attribution: decoded.attribution,
+      };
+      this.baseCatalogIndex = buildCatalogIndex(decoded.cards, decoded.synergies, {
         license: decoded.license,
         attribution: decoded.attribution,
       });
+      if (i18n.locale !== "zh" && !this.catalogI18nCache.has(i18n.locale)) {
+        await this.fetchSidecar("catalog", i18n.locale, this.catalogI18nCache, "cards");
+      }
+      this.applyCatalogOverlay(i18n.locale);
     } catch (err) {
+      await initI18n().catch(() => undefined);
       this.loadError =
-        err instanceof Error ? `卡库加载失败：${err.message}` : "卡库加载失败，请刷新重试。";
+        err instanceof Error
+          ? i18n.ready
+            ? i18n.m.app.loadErrorDetail(err.message)
+            : `${i18n.boot.loadErrorFallback} (${err.message})`
+          : i18n.ready
+            ? i18n.m.app.loadErrorFallback
+            : i18n.boot.loadErrorFallback;
       this.loading = false;
       return;
     }
@@ -414,6 +598,7 @@ export class AppStore {
             this.committed.preferences.audioVolume > 0,
           fastMode: this.committed.preferences.fastMode,
           returningLocal: this.returningLocal,
+          locale: i18n.locale,
         }),
       onChange: () => {
         this.telemetryRev += 1;
@@ -471,6 +656,8 @@ export class AppStore {
   }
 
   destroy(): void {
+    this.unsubLocaleChange?.();
+    this.unsubLocaleChange = null;
     this.packEffects.dispose();
     this.audio.disposeEngine();
     this.telemetry.stop();
@@ -481,6 +668,28 @@ export class AppStore {
       if (this.boundVisibility)
         document.removeEventListener("visibilitychange", this.boundVisibility);
     }
+  }
+
+  private localizeCoreError(err: unknown, fallback: string): string {
+    if (!(err instanceof Error)) return fallback;
+    const msg = err.message;
+    const e = i18n.m.store.errors;
+    const need = msg.match(/need\s+(\d+)/i);
+    if (msg.includes("Insufficient dust")) return e.insufficientDust(need ? +need[1]! : undefined);
+    if (msg.includes("Insufficient prisms")) return e.insufficientPrisms(need ? +need[1]! : undefined);
+    const lv = msg.match(/requires\s+Lv\.(\d+)/i);
+    if (lv) return e.requiresLevel(+lv[1]!);
+    if (msg.includes("All SSR")) return e.allSsrOwned;
+    if (msg.includes("already owned")) return e.urAlreadyOwned;
+    if (msg.includes("Lv.2")) return e.supplyLockedLv2;
+    if (msg.includes("supply stack")) return e.noSupplyStacks;
+    if (msg.includes("round is full")) return e.supplyRoundFull;
+    if (msg.includes("free picks")) return e.supplyFinishFreePicks;
+    if (msg.includes("already picked") || msg.includes("already claimed")) return e.supplySlotAlreadyClaimed;
+    if (msg.includes("Rested Harvest")) return e.noRestedVouchers;
+    if (msg.includes("theme pack")) return e.noThemeVouchers;
+    if (msg.includes("incomplete")) return e.folioIncomplete;
+    return fallback;
   }
 
   private syncAudioPreferences(): void {
@@ -506,7 +715,7 @@ export class AppStore {
 
   navigate(target: AppRoute): void {
     if (this.fsm.isNavLocked) {
-      this.pushToast("nav-locked", "开包结算中，请稍候片刻", "warn");
+      this.pushToast("nav-locked", i18n.m.store.navLocked, "warn");
       return;
     }
     if (target !== "/" && this.route === "/") {
@@ -632,7 +841,7 @@ export class AppStore {
     const stock = this.committed.inventory[packId] ?? 0;
     const safeBatch = Math.min(Math.max(1, batchPacks), Math.min(10, stock));
     if (safeBatch < 1) {
-      this.pushToast("no-packs", "当前卡包库存不足", "warn");
+      this.pushToast("no-packs", i18n.m.store.noPacksStock, "warn");
       return;
     }
     this.audio.unlock();
@@ -695,7 +904,7 @@ export class AppStore {
       const requested = batchOverride ?? 1;
       const safeBatch = Math.min(Math.max(1, requested), Math.min(10, stock));
       if (safeBatch < 1) {
-        this.pushToast("no-packs", "当前卡包库存已空", "warn");
+        this.pushToast("no-packs", i18n.m.store.noPacksEmpty, "warn");
         return;
       }
       this.packEffects.reset();
@@ -1313,17 +1522,21 @@ export class AppStore {
     if (batch.ssrMidpointRelayHit && batch.relayDustGranted > 0) {
       this.pushToast(
         "ssr-relay",
-        `25 抽中继补给站达成：+${batch.relayDustGranted} 星探粉尘`,
+        i18n.m.store.ssrRelayToast(batch.relayDustGranted),
         "info",
       );
     }
     if (batch.unlockedTrophies.length > 0) {
-      this.pushToast("trophy", `解锁 ${batch.unlockedTrophies.length} 项新荣誉奖杯`, "success");
+      this.pushToast(
+        "trophy",
+        i18n.m.store.trophiesUnlockedToast(batch.unlockedTrophies.length),
+        "success",
+      );
     }
     if (batch.leveledUpTo > batch.leveledUpFrom) {
       this.pushToast(
         "level-up",
-        `升至 Lv.${batch.leveledUpTo}！已发放确定性升级奖励`,
+        i18n.m.store.levelUpToast(batch.leveledUpTo),
         "success",
       );
     }
@@ -1397,7 +1610,11 @@ export class AppStore {
     this.audio.playSignatureChord(res.chosenCard.rarity, res.isNew);
     this.pushToast(
       "ult-claim",
-      `终极选秀收入 ${res.chosenCard.handle} (${res.chosenCard.rarity})${res.isNew ? " NEW!" : ""}`,
+      i18n.m.store.ultDraftClaimed(
+        res.chosenCard.handle,
+        res.chosenCard.rarity,
+        res.isNew,
+      ),
       "success",
     );
     this.telemetry.recordMicroLoopObservation({ loopType: "ult_draft" });
@@ -1420,11 +1637,31 @@ export class AppStore {
     this.goldenShowcaseActive = false;
     this.blitzLastReward = null;
     const mc = await this.loadMetaCore();
+    const fmtHeroes = (hs: readonly string[]) => hs.map((h) => formatHeroName(h)).join(" / ");
     this.blitzSession = mc.generateScoutingBlitz(
       this.catalog,
       undefined,
       Date.now(),
       this.sessionBlitzRounds,
+      {
+        redactionToken: i18n.m.reveal.blitzRedactionToken,
+        fallbackRedactedNote: (c) =>
+          i18n.m.reveal.blitzFallbackRedactedNote({
+            era: c.era,
+            seasonLabel: formatSeasonLabel(c.seasonLabel),
+            subRole: formatSubRole(c.subRole),
+            heroes: fmtHeroes(c.signatureHeroes.slice(0, 2)),
+          }),
+        fallbackScoutNote: (c) =>
+          i18n.m.reveal.blitzFallbackFullNote({
+            handle: c.handle,
+            era: c.era,
+            seasonLabel: formatSeasonLabel(c.seasonLabel),
+            teamName: formatTeamName(c.teamCode, c.teamName),
+            subRole: formatSubRole(c.subRole),
+            heroes: fmtHeroes(c.signatureHeroes),
+          }),
+      },
     );
     this.blitzStartedAt = Date.now();
     this.audio.playUiTick();
@@ -1457,8 +1694,9 @@ export class AppStore {
     this.storage.saveImmediate(nextCommitted);
 
     const gainedStacks = Math.max(0, nextCommitted.supply.stacks - prevStacks);
+    const cdrMin = reward.supplyCdrMs > 0 ? Math.round(reward.supplyCdrMs / 60_000) : 0;
     if (reward.supplyCdrMs > 0) {
-      this.recordCdrPulse(`-${Math.round(reward.supplyCdrMs / 60_000)}m 补给加速`, reward.supplyCdrMs, gainedStacks);
+      this.recordCdrPulse(i18n.m.store.cdrBlitz(cdrMin), reward.supplyCdrMs, gainedStacks);
     }
 
     // A-F11: 0/3 NEVER plays an ascending celebration chord!
@@ -1470,12 +1708,18 @@ export class AppStore {
       this.audio.playSignatureChord("R", true);
     }
 
-    const parts: string[] = [`球探速判 ${reward.correctCount}/${reward.totalQuestions}`];
-    if (reward.corePacksEarned > 0) parts.push(`+${reward.corePacksEarned} 基础包`);
-    if (reward.ultChargeEarned > 0) parts.push(`+${reward.ultChargeEarned}% 充能`);
-    if (reward.dustEarned > 0) parts.push(`+${reward.dustEarned} 粉尘`);
-    if (reward.supplyCdrMs > 0) parts.push(`-${Math.round(reward.supplyCdrMs / 60_000)}m 补给`);
-    this.pushToast("blitz-done", parts.join(" · "), "success");
+    this.pushToast(
+      "blitz-done",
+      i18n.m.store.blitzDoneToast({
+        correct: reward.correctCount,
+        total: reward.totalQuestions,
+        packs: reward.corePacksEarned,
+        ult: reward.ultChargeEarned,
+        dust: reward.dustEarned,
+        cdrMin,
+      }),
+      "success",
+    );
 
     this.telemetry.recordMicroLoopObservation({ loopType: "scouting_blitz" });
     this.telemetry.emit({
@@ -1532,10 +1776,12 @@ export class AppStore {
       this.lastSupplyPickPackId = res.grantedPackId;
       this.storage.saveImmediate(res.nextCommitted);
       this.audio.playUiTick();
-      const packName =
+      const packName = getPackName(
+        res.grantedPackId,
         DEFAULT_PACK_DEFINITIONS.find((p) => p.id === res.grantedPackId)?.name ??
-        res.grantedPackId;
-      this.pushToast("supply-pick", `补给入库：${packName} ×1`, "success");
+          res.grantedPackId,
+      );
+      this.pushToast("supply-pick", i18n.m.store.supplyPickToast(packName), "success");
       this.telemetry.recordMicroLoopObservation({ loopType: "market_pick" });
       this.telemetry.emit({
         t_rel_ms: this.telemetry.getRelativeMs(),
@@ -1546,7 +1792,11 @@ export class AppStore {
         packs_earned: 1,
       });
     } catch (err) {
-      this.pushToast("supply-err", err instanceof Error ? err.message : "补给领取失败", "warn");
+      this.pushToast(
+        "supply-err",
+        this.localizeCoreError(err, i18n.m.store.errors.supplyFailed),
+        "warn",
+      );
     }
   }
 
@@ -1562,7 +1812,7 @@ export class AppStore {
       );
       this.pushToast(
         "supply-pin",
-        wasPinned ? "已解开货架留门锁" : "已免费锁定 1 格（刷新时不换此格，不冻其余 5 格）",
+        wasPinned ? i18n.m.store.supplyPinUnlocked : i18n.m.store.supplyPinLocked,
         "info",
       );
       this.telemetry.recordMicroLoopObservation({ loopType: "supply_pin" });
@@ -1575,7 +1825,11 @@ export class AppStore {
         packs_earned: 0,
       });
     } catch (err) {
-      this.pushToast("supply-pin-err", err instanceof Error ? err.message : "无法锁定此格", "warn");
+      this.pushToast(
+        "supply-pin-err",
+        this.localizeCoreError(err, i18n.m.store.errors.supplyPinFailed),
+        "warn",
+      );
     }
   }
 
@@ -1587,9 +1841,11 @@ export class AppStore {
       this.lastSupplyPickPackId = targetPackId;
       this.storage.saveImmediate(next);
       this.withMetaAudio((m, eng) => m.playRestedHarvestUnwrap(eng));
-      const packName =
-        DEFAULT_PACK_DEFINITIONS.find((p) => p.id === targetPackId)?.name ?? targetPackId;
-      this.pushToast("rested-claim", `休整旅馆包裹入库：${packName} ×1`, "success");
+      const packName = getPackName(
+        targetPackId,
+        DEFAULT_PACK_DEFINITIONS.find((p) => p.id === targetPackId)?.name ?? targetPackId,
+      );
+      this.pushToast("rested-claim", i18n.m.store.restedClaimToast(packName), "success");
       this.telemetry.recordMicroLoopObservation({ loopType: "rested_harvest_claim" });
       this.telemetry.emit({
         t_rel_ms: this.telemetry.getRelativeMs(),
@@ -1600,7 +1856,11 @@ export class AppStore {
         packs_earned: 1,
       });
     } catch (err) {
-      this.pushToast("rested-err", err instanceof Error ? err.message : "领取失败", "warn");
+      this.pushToast(
+        "rested-err",
+        this.localizeCoreError(err, i18n.m.store.errors.restedFailed),
+        "warn",
+      );
     }
   }
 
@@ -1617,11 +1877,15 @@ export class AppStore {
       }
       this.pushToast(
         "supply-refresh",
-        hadPin ? "已刷新新一轮货架（留门锁格原位保留）" : "已刷新新一轮 6 选 2 补给货架",
+        hadPin ? i18n.m.store.supplyRefreshPinned : i18n.m.store.supplyRefreshNormal,
         "info",
       );
     } catch (err) {
-      this.pushToast("supply-err", err instanceof Error ? err.message : "暂无法刷新", "warn");
+      this.pushToast(
+        "supply-err",
+        this.localizeCoreError(err, i18n.m.store.errors.supplyRefreshFailed),
+        "warn",
+      );
     }
   }
 
@@ -1649,15 +1913,17 @@ export class AppStore {
         this.updateSessionPeakAndDiversity([{ card: res.grantedCard, isNew: true }]);
         this.pushToast(
           "craft-card",
-          `锻造获得 ${res.grantedCard.handle} (${res.grantedCard.rarity})`,
+          i18n.m.store.craftCardToast(res.grantedCard.handle, res.grantedCard.rarity),
           "success",
         );
       } else if (res.grantedPackId) {
         this.lastSupplyPickPackId = res.grantedPackId;
-        const name =
+        const name = getPackName(
+          res.grantedPackId,
           DEFAULT_PACK_DEFINITIONS.find((p) => p.id === res.grantedPackId)?.name ??
-          res.grantedPackId;
-        this.pushToast("craft-pack", `兑换成功：${name} ×1`, "success");
+            res.grantedPackId,
+        );
+        this.pushToast("craft-pack", i18n.m.store.craftPackToast(name), "success");
       }
       const loopType = recipeId === "recast-unowned-ur" ? "ur_recast" : "dust_craft";
       this.telemetry.recordMicroLoopObservation({ loopType });
@@ -1671,7 +1937,11 @@ export class AppStore {
       });
       return res.grantedCard ?? null;
     } catch (err) {
-      this.pushToast("craft-err", err instanceof Error ? err.message : "兑换失败", "warn");
+      this.pushToast(
+        "craft-err",
+        this.localizeCoreError(err, i18n.m.store.errors.craftFailed),
+        "warn",
+      );
       return null;
     }
   }
@@ -1684,9 +1954,13 @@ export class AppStore {
       this.lastSupplyPickPackId = targetPackId;
       this.storage.saveImmediate(next);
       this.audio.playUiTick();
-      this.pushToast("voucher", "已兑换 1 个自选主题包", "success");
+      this.pushToast("voucher", i18n.m.store.voucherRedeemedToast, "success");
     } catch (err) {
-      this.pushToast("voucher-err", err instanceof Error ? err.message : "兑换失败", "warn");
+      this.pushToast(
+        "voucher-err",
+        this.localizeCoreError(err, i18n.m.store.errors.voucherFailed),
+        "warn",
+      );
     }
   }
 
@@ -1713,10 +1987,10 @@ export class AppStore {
       this.storage.saveDebounced(next);
       if (!wasIn) {
         this.withRevealAudio((m, eng) => m.playWishlistAdd(eng));
-        this.pushToast("wishlist", "已加入心愿清单（货架将优先标记最佳卡池，不改掉率）", "success");
+        this.pushToast("wishlist", i18n.m.store.wishlistAddedToast, "success");
       } else {
         this.audio.playUiTick();
-        this.pushToast("wishlist", "已移出心愿清单", "info");
+        this.pushToast("wishlist", i18n.m.store.wishlistRemovedToast, "info");
       }
     } catch {
       // ignore invalid card
@@ -1731,7 +2005,11 @@ export class AppStore {
       this.storage.saveDebounced(next);
       if (tag !== null) {
         this.withRevealAudio((m, eng) => m.playImprintStamp(eng));
-        this.pushToast("imprint", `已盖章个人印记「${tag}」`, "success");
+        this.pushToast(
+          "imprint",
+          i18n.m.store.imprintStampedToast(formatImprintLabel(tag)),
+          "success",
+        );
         this.telemetry.recordMicroLoopObservation({ loopType: "imprint_stamp" });
         this.telemetry.emit({
           t_rel_ms: this.telemetry.getRelativeMs(),
@@ -1756,7 +2034,7 @@ export class AppStore {
       this.committed = res.nextCommitted;
       this.storage.saveDebounced(res.nextCommitted);
       if (res.appliedMs > 0) {
-        this.recordCdrPulse("-1m 档案精读加速", res.appliedMs, res.gainedStacks);
+        this.recordCdrPulse(i18n.m.store.cdrLoreRead, res.appliedMs, res.gainedStacks);
       }
     }
   }
@@ -1769,9 +2047,9 @@ export class AppStore {
       this.storage.saveImmediate(res.nextCommitted);
       this.withMetaAudio((m, eng) => m.playFolioWaxSeal(eng));
       if (res.appliedMs > 0) {
-        this.recordCdrPulse("-1m 封册加速", res.appliedMs, res.gainedStacks);
+        this.recordCdrPulse(i18n.m.store.cdrFolioSeal, res.appliedMs, res.gainedStacks);
       }
-      this.pushToast("folio-seal", `已落火漆封印「${folio.title}」并解锁策展长评`, "success");
+      this.pushToast("folio-seal", i18n.m.store.folioSealedToast(folio.title), "success");
       this.telemetry.recordMicroLoopObservation({ loopType: "folio_seal" });
       this.telemetry.emit({
         t_rel_ms: this.telemetry.getRelativeMs(),
@@ -1783,7 +2061,11 @@ export class AppStore {
       });
       return true;
     } catch (err) {
-      this.pushToast("folio-err", err instanceof Error ? err.message : "画册尚未集齐", "warn");
+      this.pushToast(
+        "folio-err",
+        this.localizeCoreError(err, i18n.m.store.errors.folioIncomplete),
+        "warn",
+      );
       return false;
     }
   }
@@ -1794,7 +2076,7 @@ export class AppStore {
     this.storage.saveDebounced(this.committed);
     this.audio.playUiTick();
     if (goal) {
-      this.pushToast("bookmark", `已夹入书签：${goal.label}`, "info");
+      this.pushToast("bookmark", i18n.m.store.bookmarkSetToast(goal.label), "info");
     }
   }
 
@@ -1835,7 +2117,11 @@ export class AppStore {
     }
     if (!chosenSlot) return false;
     await this.setRosterSlot(chosenSlot, card.id);
-    this.pushToast("roster-airdrop", `${card.handle} 已空降梦之队 ${chosenSlot} 首发`, "success");
+    this.pushToast(
+      "roster-airdrop",
+      i18n.m.store.rosterAirdropToast(card.handle, chosenSlot),
+      "success",
+    );
     return true;
   }
 
@@ -1873,7 +2159,11 @@ export class AppStore {
         this.audio.playUiTick();
       }
       if (cdrRes.appliedMs > 0) {
-        this.recordCdrPulse("-1m 羁绊共振加速", cdrRes.appliedMs, cdrRes.gainedStacks);
+        this.recordCdrPulse(
+          i18n.m.store.cdrRosterCascade,
+          cdrRes.appliedMs,
+          cdrRes.gainedStacks,
+        );
       }
       this.telemetry.recordMicroLoopObservation({ loopType: "roster_slot" });
       this.telemetry.emit({
@@ -1886,7 +2176,7 @@ export class AppStore {
       });
     }
     if (evalRes.newlyUnlocked.length > 0) {
-      this.pushToast("trophy", "解锁「梦之队集结」奖杯！", "success");
+      this.pushToast("trophy", i18n.m.store.rosterTrophyToast, "success");
     }
   }
 
@@ -1937,7 +2227,7 @@ export class AppStore {
 
   toggleFastMode(): void {
     if (!this.unlocked.fastMode) {
-      this.pushToast("fast-lock", "开启第 5 包或升至 Lv.5 后解锁极速模式", "info");
+      this.pushToast("fast-lock", i18n.m.store.fastModeLockedToast, "info");
       return;
     }
     const nextFast = !this.committed.preferences.fastMode;
@@ -1998,11 +2288,11 @@ export class AppStore {
         try {
           const perm = await dmo.requestPermission();
           if (perm !== "granted") {
-            this.pushToast("gyro-denied", "未授予陀螺仪权限，仍可使用单指微倾把玩", "info");
+            this.pushToast("gyro-denied", i18n.m.store.gyroDeniedToast, "info");
             return;
           }
         } catch {
-          this.pushToast("gyro-err", "当前设备暂不支持陀螺仪授权", "info");
+          this.pushToast("gyro-err", i18n.m.store.gyroUnsupportedToast, "info");
           return;
         }
       }
@@ -2033,7 +2323,7 @@ export class AppStore {
     this.storage.saveDebounced(this.committed);
     this.pushToast(
       "telemetry-toggle",
-      next ? "已开启匿名实验记录" : "已关闭匿名实验记录（后续 0 网络请求）",
+      next ? i18n.m.store.telemetryOnToast : i18n.m.store.telemetryOffToast,
       "info",
     );
   }
@@ -2041,7 +2331,7 @@ export class AppStore {
   resetAnonSessionId(): void {
     const nextArms = this.telemetry.resetSessionId();
     this.arms = nextArms;
-    this.pushToast("sid-reset", "已重置纯内存匿名会话 ID（0 字节终端存储）", "info");
+    this.pushToast("sid-reset", i18n.m.store.sidResetToast, "info");
   }
 
   isDebriefAvailable(): boolean {
@@ -2084,7 +2374,7 @@ export class AppStore {
       modal: "lab_override",
       session_packs_so_far: this.fsm.sessionPacksOpened,
     });
-    this.pushToast("sandbox", `沙盒已切至 ${armId}（已标 lab_override 隔离统计）`, "info");
+    this.pushToast("sandbox", i18n.m.store.sandboxSwitchedToast(armId), "info");
   }
 
   async submitMicroSurvey(
@@ -2104,7 +2394,7 @@ export class AppStore {
     }
     this.pushToast(
       "survey",
-      res.dryRun ? "已记录（评审只读模式未写入 D1）" : "感谢反馈！匿名评分已提交",
+      res.dryRun ? i18n.m.store.surveyDryRunToast : i18n.m.store.surveySubmittedToast,
       "success",
     );
     return res.ok;
@@ -2116,12 +2406,12 @@ export class AppStore {
 
   async importSaveJson(rawText: string): Promise<{ ok: boolean; summary: string }> {
     if (!this.catalog) {
-      return { ok: false, summary: "卡库尚未加载完成。" };
+      return { ok: false, summary: i18n.m.store.importCatalogNotReady };
     }
     const mc = await this.loadMetaCore();
     const res = mc.sanitizeSave(rawText, this.catalog);
     if (!res.ok) {
-      return { ok: false, summary: `导入被拒绝（${res.errorCode}）：${res.message}` };
+      return { ok: false, summary: i18n.m.store.importRejected(res.errorCode) };
     }
     this.packEffects.reset();
     this.committed = res.state;
@@ -2134,10 +2424,7 @@ export class AppStore {
       res.warnings.ignoredCardIds.length + res.warnings.ignoredPackIds.length;
     const clampedCount =
       res.warnings.clampedFields.length + res.warnings.clampedTimestamps.length;
-    const parts: string[] = ["存档导入成功"];
-    if (ignoredCount > 0) parts.push(`已自动过滤 ${ignoredCount} 条失效条目`);
-    if (clampedCount > 0) parts.push(`已钳制 ${clampedCount} 项越界数值/时间戳`);
-    return { ok: true, summary: parts.join("；") + "。" };
+    return { ok: true, summary: i18n.m.store.importSuccess(ignoredCount, clampedCount) };
   }
 
   resetLocalSave(): void {
@@ -2161,7 +2448,7 @@ export class AppStore {
     this.syncAudioPreferences();
     this.syncReducedMotionDom();
     this.storage.saveImmediate(this.committed);
-    this.pushToast("save-reset", "已重置本地游戏进度（初始 6 包）", "info");
+    this.pushToast("save-reset", i18n.m.store.saveResetToast, "info");
   }
 
   private emitCheckpoint(reason: "periodic" | "hidden" | "unload"): void {

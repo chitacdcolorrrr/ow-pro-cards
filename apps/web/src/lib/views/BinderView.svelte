@@ -21,7 +21,21 @@
   } from "@ow-pro-cards/core";
   import CardFace from "../components/CardFace.svelte";
   import CardThumbCompact from "../components/CardThumbCompact.svelte";
-  import { STAT_META, clampStrokeForCardBg } from "../format.js";
+  import {
+    ERA_LABELS,
+    RARITY_META,
+    REGION_LABELS,
+    STAT_META,
+    clampStrokeForCardBg,
+    formatCoachBrief,
+    formatHeroName,
+    formatRoleFull,
+    formatRosterReaction,
+    formatRosterSlot,
+    formatSubRole,
+    formatTeamName,
+  } from "../format.js";
+  import { TEST_IDS, i18n } from "../i18n/index.svelte.js";
   import { appStore } from "../store.svelte.js";
 
   const PAGE_SIZE = 48; // Strictly <= 60 DOM cards per page
@@ -31,7 +45,7 @@
   const committed = $derived(appStore.committed);
   const isRosterRoute = $derived(appStore.route === "/binder/roster");
 
-  // V5-A: /binder lands on "folios" (微集合精装画册) by default; switches to "catalog" if synergy filter set
+  // V5-A: /binder lands on "folios" by default; switches to "catalog" if synergy filter set
   let binderSubTab = $state<"folios" | "catalog">("folios");
   let folioPage = $state(1);
   let folioKindFilter = $state<"ALL" | "all_same" | "all_different" | "SEALED">("ALL");
@@ -83,6 +97,50 @@
     ),
   );
 
+  // Lazy cross-locale hero & national team search index (loaded only once user types a query)
+  let multiLocaleSearchPromise: Promise<void> | null = null;
+  let heroSearchIndex = $state<Record<string, string>>({});
+  let teamSearchIndex = $state<Record<string, string>>({});
+
+  function normalizeSearchText(input: string): string {
+    return input
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  }
+
+  function ensureMultiLocaleSearchIndex(): void {
+    if (multiLocaleSearchPromise) return;
+    multiLocaleSearchPromise = Promise.all([
+      import("../i18n/locales/zh.js").catch(() => null),
+      import("../i18n/locales/en.js").catch(() => null),
+      import("../i18n/locales/es.js").catch(() => null),
+    ]).then((mods) => {
+      const heroes: Record<string, Set<string>> = {};
+      const teams: Record<string, Set<string>> = {};
+      for (const mod of mods) {
+        const dom = mod?.default?.domain;
+        if (!dom) continue;
+        for (const [slug, name] of Object.entries(dom.heroes)) {
+          const bucket = (heroes[slug] ??= new Set([slug, slug.replace(/-/g, " ")]));
+          bucket.add(name);
+          bucket.add(normalizeSearchText(name));
+        }
+        for (const [code, name] of Object.entries(dom.nationalTeams)) {
+          const bucket = (teams[code] ??= new Set([code]));
+          bucket.add(name);
+          bucket.add(normalizeSearchText(name));
+        }
+      }
+      heroSearchIndex = Object.fromEntries(
+        Object.entries(heroes).map(([k, v]) => [k, Array.from(v).join(" ").toLowerCase()]),
+      );
+      teamSearchIndex = Object.fromEntries(
+        Object.entries(teams).map(([k, v]) => [k, Array.from(v).join(" ").toLowerCase()]),
+      );
+    });
+  }
+
   // Catalog Index Search & Filters
   let rawSearch = $state("");
   let searchQuery = $state("");
@@ -90,6 +148,9 @@
 
   function onSearchInput(val: string): void {
     rawSearch = val;
+    if (val.trim().length > 0) {
+      ensureMultiLocaleSearchIndex();
+    }
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       searchQuery = val.trim().toLowerCase();
@@ -125,6 +186,7 @@
     const wishSet = new Set(committed.wishlistCardIds);
     const bond = synergyFilter ? catalog.synergyById.get(synergyFilter) : undefined;
     const bondPlayerSet = bond ? new Set(bond.playerIds) : null;
+    const normQuery = searchQuery ? normalizeSearchText(searchQuery) : "";
 
     const list = catalog.cards.filter((c) => {
       if (filterEra !== "ALL" && c.era !== filterEra) return false;
@@ -138,8 +200,17 @@
       if (filterOwned === "WISH" && !wishSet.has(c.id)) return false;
       if (bondPlayerSet && !bondPlayerSet.has(c.playerId)) return false;
       if (searchQuery) {
-        const hay = `${c.handle} ${c.realName ?? ""} ${c.teamName} ${c.teamCode} ${c.signatureHeroes.join(" ")}`.toLowerCase();
-        if (!hay.includes(searchQuery)) return false;
+        const heroTerms = c.signatureHeroes
+          .map((h) => {
+            const slug = h.trim().toLowerCase();
+            return `${slug} ${slug.replace(/-/g, " ")} ${formatHeroName(h)} ${heroSearchIndex[slug] ?? ""}`;
+          })
+          .join(" ");
+        const teamTerms = `${c.teamName} ${c.teamCode} ${formatTeamName(c.teamCode, c.teamName)} ${teamSearchIndex[c.teamCode] ?? ""}`;
+        const rawHay = `${c.id} ${c.handle} ${c.realName ?? ""} ${teamTerms} ${heroTerms}`.toLowerCase();
+        if (!rawHay.includes(searchQuery) && !normalizeSearchText(rawHay).includes(normQuery)) {
+          return false;
+        }
       }
       return true;
     });
@@ -180,10 +251,16 @@
   const rosterValidation = $derived(
     catalog ? validateDreamRoster(committed.roster, committed.collection, catalog) : null,
   );
-  const coachBrief = $derived(
+  const rawCoachBrief = $derived(
     catalog && rosterValidation
       ? generateNostalgiaCoachBrief(committed.roster, rosterValidation, catalog)
       : null,
+  );
+  const coachBrief = $derived(rawCoachBrief ? formatCoachBrief(rawCoachBrief) : null);
+  const displayRosterName = $derived(
+    !committed.roster.rosterName || committed.roster.rosterName === "My Dream 5v5"
+      ? i18n.m.domain.defaultRosterName
+      : committed.roster.rosterName,
   );
 
   const slotCandidates = $derived.by<PlayerCard[]>(() => {
@@ -206,15 +283,6 @@
       )
       .sort((a, b) => b.ovr - a.ovr || RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity]);
   });
-
-  const SLOT_LABELS: Record<DreamRosterSlotKey, string> = {
-    T1: "主重装 TANK 1",
-    T2: "副重装 TANK 2",
-    D1: "输出位 DAMAGE 1",
-    D2: "输出位 DAMAGE 2",
-    S1: "支援位 SUPPORT 1",
-    S2: "支援位 SUPPORT 2",
-  };
 </script>
 
 <section class="mx-auto flex w-full max-w-[1080px] flex-col gap-4 px-3 py-4 sm:px-4 sm:py-5">
@@ -223,6 +291,7 @@
     <div class="flex flex-wrap items-center gap-1.5">
       <button
         type="button"
+        data-testid={TEST_IDS.binderTabFolios}
         onclick={() => {
           binderSubTab = "folios";
           if (isRosterRoute) appStore.navigate("/binder");
@@ -234,11 +303,12 @@
             : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
         }`}
       >
-        微集合精装画册 ({sealedCount}/{appStore.folios.length || 36})
+        {i18n.m.binder.tabFolios(sealedCount, appStore.folios.length || 36)}
       </button>
 
       <button
         type="button"
+        data-testid={TEST_IDS.binderTabCatalog}
         onclick={() => {
           binderSubTab = "catalog";
           if (isRosterRoute) appStore.navigate("/binder");
@@ -250,11 +320,12 @@
             : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
         }`}
       >
-        336 全库索引 ({ownedUniqueCount}/{totalCatalogCount})
+        {i18n.m.binder.tabCatalog(ownedUniqueCount, totalCatalogCount)}
       </button>
 
       <button
         type="button"
+        data-testid={TEST_IDS.binderTabRoster}
         onclick={() => appStore.navigate("/binder/roster")}
         aria-current={isRosterRoute ? "page" : undefined}
         class={`hit-target rounded-lg px-3.5 py-2 text-xs font-bold transition ${
@@ -263,12 +334,13 @@
             : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
         }`}
       >
-        梦之队战术板 ({committed.roster.format})
+        {i18n.m.binder.tabRoster(committed.roster.format)}
       </button>
     </div>
 
     <div class="font-mono-num text-xs text-[#474D57]">
-      全库收藏率 <strong class="text-[#B84400]">
+      {i18n.m.binder.completionRateLabel}
+      <strong class="text-[#B84400]">
         {totalCatalogCount > 0 ? Math.round((ownedUniqueCount / totalCatalogCount) * 100) : 0}%
       </strong>
     </div>
@@ -278,18 +350,18 @@
     <!-- V5-A DEFAULT LANDING: MICRO-FOLIOS HARDCOVER ALBUM (Zero Currency, Wax Seal M14, Curator Essays) -->
     <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-3.5 shadow-sm">
       <div>
-        <h1 class="text-base font-extrabold text-[#181B20]">微集合精装画册 · 36 组历史策展专页</h1>
+        <h1 class="text-base font-extrabold text-[#181B20]">{i18n.m.binder.foliosHeading}</h1>
         <p class="mt-0.5 text-xs text-[#474D57]">
-          每组仅 3–5 张卡（零货币奖励，纯审美封册与策展长评）。跨过 2 张临界点自动置顶浮升，集齐即可压印火漆章（享 -1m 补给加速）。
+          {i18n.m.binder.foliosDesc}
         </p>
       </div>
       <div class="flex flex-wrap gap-1.5">
         {#each [
-          { id: "ALL" as const, label: "全部 36 册" },
-          { id: "all_same" as const, label: "王朝同源 (连轴)" },
-          { id: "all_different" as const, label: "跨代互补 (矩阵)" },
-          { id: "SEALED" as const, label: `已封册 (${sealedCount})` },
-        ] as item}
+          { id: "ALL" as const, label: i18n.m.binder.folioFilterAll(appStore.folios.length || 36) },
+          { id: "all_same" as const, label: i18n.m.binder.folioFilterDynasty },
+          { id: "all_different" as const, label: i18n.m.binder.folioFilterMatrix },
+          { id: "SEALED" as const, label: i18n.m.binder.folioFilterSealed(sealedCount) },
+        ] as item (item.id)}
           <button
             type="button"
             onclick={() => {
@@ -311,7 +383,7 @@
 
     {#if appStore.foliosLoading && appStore.folios.length === 0}
       <div class="rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-8 text-center font-mono-num text-xs text-[#555C66]">
-        正在装帧微集合画册 (/data/folios-v1.json)...
+        {i18n.m.binder.foliosLoading}
       </div>
     {:else if catalog}
       <div class="flex flex-col gap-3.5">
@@ -343,14 +415,16 @@
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-1.5 font-mono-num text-[11px]">
                   <span class="rounded bg-[#F5F2EB] px-2 py-0.5 font-bold text-[#474D57]">
-                    {f.kind === "all_same" ? "王朝连轴" : "互补矩阵"}
+                    {f.kind === "all_same"
+                      ? i18n.m.binder.folioKindDynasty
+                      : i18n.m.binder.folioKindMatrix}
                   </span>
                   <span class="font-bold text-[#181B20]">
                     {fp.ownedCount} / {fp.totalCount}
                   </span>
                   {#if fp.isTippingPoint}
                     <span class="font-bold text-[#AD3F00]">
-                      · 仅差 {fp.missingCardIds.length} 张即可封册
+                      {" · "}{i18n.m.binder.folioMissingHint(fp.missingCardIds.length)}
                     </span>
                   {/if}
                 </div>
@@ -366,7 +440,7 @@
                       justSealedFolioId === f.id ? "anim-wax-seal" : "wax-seal-badge"
                     }`}
                   >
-                    已火漆封册 ✓
+                    {i18n.m.binder.folioSealedBadge}
                   </span>
                 {:else if fp.isComplete}
                   <button
@@ -378,7 +452,7 @@
                     }}
                     class="hit-target rounded-xl bg-[#9F1239] px-4 py-2 text-xs font-bold text-[#FFF8F1] shadow-xs hover:bg-[#881337]"
                   >
-                    落火漆封印 · 解锁长评
+                    {i18n.m.binder.folioSealCta}
                   </button>
                 {:else}
                   <button
@@ -396,7 +470,7 @@
                         : "border-[#181B20]/18 bg-[#F5F2EB] text-[#474D57] hover:border-[#B84400]"
                     }`}
                   >
-                    {isBookmarked ? "📌 已夹书签" : "📌 夹入书签"}
+                    {isBookmarked ? i18n.m.binder.folioBookmarked : i18n.m.binder.folioBookmark}
                   </button>
                 {/if}
               </div>
@@ -417,7 +491,7 @@
                   {#if owned > 0}
                     <div class="flex flex-col gap-1">
                       <span class="truncate font-mono-num text-[11px] font-semibold text-[#555C66]">
-                        {f.slotLabels[sIdx] ?? `槽位 ${sIdx + 1}`}
+                        {f.slotLabels[sIdx] ?? i18n.m.binder.folioSlotFallback(sIdx + 1)}
                       </span>
                       <CardFace
                         {card}
@@ -431,7 +505,7 @@
                     <!-- Recessed dashed empty archival slot (no red dot!) -->
                     <div class="flex flex-col gap-1">
                       <span class="truncate font-mono-num text-[11px] text-[#555C66]">
-                        {f.slotLabels[sIdx] ?? `槽位 ${sIdx + 1}`}
+                        {f.slotLabels[sIdx] ?? i18n.m.binder.folioSlotFallback(sIdx + 1)}
                       </span>
                       <button
                         type="button"
@@ -443,7 +517,7 @@
                         </span>
                         <span class="text-sm font-bold text-[#181B20]/75">{card.handle}</span>
                         <span class="font-mono-num text-[11px] text-[#555C66]">
-                          {card.rarity} · 未收录
+                          {i18n.m.binder.folioUnownedSlot(card.rarity)}
                         </span>
                       </button>
                     </div>
@@ -456,7 +530,7 @@
             {#if fp.isSealed}
               <div class="mt-3.5 rounded-xl border border-[#9F1239]/20 bg-[#FAF7F2] p-3.5">
                 <span class="font-mono-num text-[11px] font-bold tracking-wider text-[#9F1239]">
-                  CURATOR ESSAY · 策展典藏评语
+                  {i18n.m.binder.curatorEssayLabel}
                 </span>
                 <p class="mt-1.5 max-w-[65ch] text-xs leading-relaxed text-[#181B20] sm:text-sm">
                   {f.curatorEssay}
@@ -470,7 +544,7 @@
       {#if folioTotalPages > 1}
         <div class="flex items-center justify-between gap-2 text-xs text-[#474D57]">
           <span class="font-mono-num">
-            画册第 {safeFolioPage} / {folioTotalPages} 页（共 {rankedFolios.length} 册）
+            {i18n.m.binder.folioPagination(safeFolioPage, folioTotalPages, rankedFolios.length)}
           </span>
           <div class="flex items-center gap-1.5">
             <button
@@ -479,7 +553,7 @@
               onclick={() => (folioPage = Math.max(1, safeFolioPage - 1))}
               class="hit-target rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#181B20] disabled:opacity-40"
             >
-              上一页
+              {i18n.m.common.prevPage}
             </button>
             <button
               type="button"
@@ -487,7 +561,7 @@
               onclick={() => (folioPage = Math.min(folioTotalPages, safeFolioPage + 1))}
               class="hit-target rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#181B20] disabled:opacity-40"
             >
-              下一页
+              {i18n.m.common.nextPage}
             </button>
           </div>
         </div>
@@ -498,13 +572,13 @@
     <div class="rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-3.5 shadow-sm">
       <div class="flex flex-wrap items-center gap-2">
         <div class="min-w-[180px] flex-1">
-          <label for="binder-search" class="sr-only">搜索选手 ID、战队或招牌英雄</label>
+          <label for="binder-search" class="sr-only">{i18n.m.binder.searchSrLabel}</label>
           <input
             id="binder-search"
             type="search"
             value={rawSearch}
             oninput={(e) => onSearchInput(e.currentTarget.value)}
-            placeholder="搜索选手 ID / 战队 / 英雄（如 Proper、Tracer、Shock）"
+            placeholder={i18n.m.binder.searchPlaceholder}
             class="w-full rounded-lg border border-[#181B20]/20 bg-[#F5F2EB] px-3 py-2 text-xs text-[#181B20] placeholder:text-[#555C66]"
           />
         </div>
@@ -515,7 +589,7 @@
           aria-expanded={mobileFiltersOpen}
           class="hit-target rounded-lg border border-[#181B20]/20 bg-[#F5F2EB] px-3 py-2 text-xs font-semibold text-[#181B20] sm:hidden"
         >
-          筛选 {mobileFiltersOpen ? "▲" : "▼"}
+          {i18n.m.common.filter} {mobileFiltersOpen ? "▲" : "▼"}
         </button>
 
         <button
@@ -523,98 +597,98 @@
           onclick={resetFilters}
           class="hit-target rounded-lg border border-[#181B20]/16 px-2.5 py-2 text-xs font-medium text-[#474D57] hover:bg-[#EAE5DA]"
         >
-          重置
+          {i18n.m.common.reset}
         </button>
       </div>
 
       {#if synergyFilter && catalog?.synergyById.get(synergyFilter)}
         <div class="mt-2 flex items-center justify-between rounded-lg bg-[#FFF7ED] px-3 py-1.5 text-xs">
           <span>
-            当前仅显示羁绊成员：<strong>{catalog.synergyById.get(synergyFilter)?.name}</strong>
+            {i18n.m.binder.synergyFilterBanner(catalog.synergyById.get(synergyFilter)?.name ?? "")}
           </span>
           <button
             type="button"
             onclick={() => (appStore.binderSynergyFilter = null)}
             class="hit-target font-bold text-[#B84400] underline"
           >
-            清除羁绊筛选
+            {i18n.m.binder.clearSynergyFilter}
           </button>
         </div>
       {/if}
 
       <div class={`mt-3 grid grid-cols-2 gap-2 sm:grid-cols-6 ${mobileFiltersOpen ? "grid" : "hidden sm:grid"}`}>
         <label class="flex flex-col gap-1 text-[11px] text-[#555C66]">
-          时代 Era
+          {i18n.m.binder.filterEra}
           <select
             bind:value={filterEra}
             onchange={() => (currentPage = 1)}
             class="rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-2 py-1.5 text-xs text-[#181B20]"
           >
-            <option value="ALL">全部时代</option>
-            {#each ERAS as era}<option value={era}>{era}</option>{/each}
+            <option value="ALL">{i18n.m.binder.allEras}</option>
+            {#each ERAS as era}<option value={era}>{ERA_LABELS[era]}</option>{/each}
           </select>
         </label>
 
         <label class="flex flex-col gap-1 text-[11px] text-[#555C66]">
-          赛区 Region
+          {i18n.m.binder.filterRegion}
           <select
             bind:value={filterRegion}
             onchange={() => (currentPage = 1)}
             class="rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-2 py-1.5 text-xs text-[#181B20]"
           >
-            <option value="ALL">全部赛区</option>
-            {#each REGIONS as reg}<option value={reg}>{reg}</option>{/each}
+            <option value="ALL">{i18n.m.binder.allRegions}</option>
+            {#each REGIONS as reg}<option value={reg}>{REGION_LABELS[reg]}</option>{/each}
           </select>
         </label>
 
         <label class="flex flex-col gap-1 text-[11px] text-[#555C66]">
-          位置 Role
+          {i18n.m.binder.filterRole}
           <select
             bind:value={filterRole}
             onchange={() => (currentPage = 1)}
             class="rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-2 py-1.5 text-xs text-[#181B20]"
           >
-            <option value="ALL">全部位置</option>
-            {#each CONCRETE_ROLES as r}<option value={r}>{r}</option>{/each}
+            <option value="ALL">{i18n.m.binder.allRoles}</option>
+            {#each CONCRETE_ROLES as r}<option value={r}>{formatRoleFull(r)}</option>{/each}
           </select>
         </label>
 
         <label class="flex flex-col gap-1 text-[11px] text-[#555C66]">
-          稀有度
+          {i18n.m.binder.filterRarity}
           <select
             bind:value={filterRarity}
             onchange={() => (currentPage = 1)}
             class="rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-2 py-1.5 text-xs text-[#181B20]"
           >
-            <option value="ALL">全部稀有度</option>
-            {#each [...RARITIES].reverse() as rar}<option value={rar}>{rar}</option>{/each}
+            <option value="ALL">{i18n.m.binder.allRarities}</option>
+            {#each [...RARITIES].reverse() as rar}<option value={rar}>{RARITY_META[rar].label}</option>{/each}
           </select>
         </label>
 
         <label class="flex flex-col gap-1 text-[11px] text-[#555C66]">
-          拥有状态
+          {i18n.m.binder.filterOwned}
           <select
             bind:value={filterOwned}
             onchange={() => (currentPage = 1)}
             class="rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-2 py-1.5 text-xs text-[#181B20]"
           >
-            <option value="ALL">全部卡片</option>
-            <option value="OWNED">仅已拥有</option>
-            <option value="UNOWNED">仅未拥有</option>
-            <option value="FAV">仅已收藏 ★</option>
-            <option value="WISH">心愿目标 ({committed.wishlistCardIds.length}/3)</option>
+            <option value="ALL">{i18n.m.binder.ownedAll}</option>
+            <option value="OWNED">{i18n.m.binder.ownedOnly}</option>
+            <option value="UNOWNED">{i18n.m.binder.unownedOnly}</option>
+            <option value="FAV">{i18n.m.binder.favOnly}</option>
+            <option value="WISH">{i18n.m.binder.wishOnly(committed.wishlistCardIds.length)}</option>
           </select>
         </label>
 
         <label class="flex flex-col gap-1 text-[11px] text-[#555C66]">
-          排序方式
+          {i18n.m.binder.sortLabel}
           <select
             bind:value={sortMode}
             class="rounded-lg border border-[#181B20]/18 bg-[#F5F2EB] px-2 py-1.5 text-xs text-[#181B20]"
           >
-            <option value="ovr">OVR 从高到低</option>
-            <option value="rarity">稀有度从高到低</option>
-            <option value="era">时代分组</option>
+            <option value="ovr">{i18n.m.binder.sortOvr}</option>
+            <option value="rarity">{i18n.m.binder.sortRarity}</option>
+            <option value="era">{i18n.m.binder.sortEra}</option>
           </select>
         </label>
       </div>
@@ -623,7 +697,7 @@
     <!-- Pagination & Result Count -->
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[#474D57]">
       <span class="font-mono-num">
-        共匹配 <strong class="text-[#181B20]">{filteredCards.length}</strong> 张卡（每页最多 {PAGE_SIZE} 张，当前第 {safePage}/{totalPages} 页）
+        {i18n.m.binder.matchSummary(filteredCards.length, PAGE_SIZE, safePage, totalPages)}
       </span>
       {#if totalPages > 1}
         <div class="flex shrink-0 items-center gap-1.5">
@@ -633,7 +707,7 @@
             onclick={() => (currentPage = Math.max(1, safePage - 1))}
             class="hit-target shrink-0 whitespace-nowrap rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-2.5 py-1 text-xs font-semibold text-[#181B20] disabled:opacity-40"
           >
-            上一页
+            {i18n.m.common.prevPage}
           </button>
           <button
             type="button"
@@ -641,7 +715,7 @@
             onclick={() => (currentPage = Math.min(totalPages, safePage + 1))}
             class="hit-target shrink-0 whitespace-nowrap rounded-lg border border-[#181B20]/20 bg-[#FFFFFF] px-2.5 py-1 text-xs font-semibold text-[#181B20] disabled:opacity-40"
           >
-            下一页
+            {i18n.m.common.nextPage}
           </button>
         </div>
       {/if}
@@ -650,35 +724,39 @@
     <!-- Paginated Card Grid (<= 48 cards in DOM; <640px CardThumbCompact vs >=640px 2:3 CardFace; 0 mix-blend-mode/will-change) -->
     {#if pagedCards.length === 0}
       <div class="rounded-2xl border border-dashed border-[#181B20]/20 bg-[#FFFFFF] p-8 text-center text-sm text-[#555C66]">
-        当前筛选条件下暂无匹配卡片。
+        {i18n.m.binder.noMatches}
       </div>
     {:else if isMobileViewport}
       <div class="grid grid-cols-2 gap-2.5">
         {#each pagedCards as card (card.id)}
-          <CardThumbCompact
-            {card}
-            ownedCount={committed.collection[card.id] ?? 0}
-            isFavorite={committed.favorites.includes(card.id)}
-            imprintTag={committed.cardImprints[card.id] ?? null}
-            onInspect={() => appStore.openModal({ kind: "card", card })}
-            onToggleFavorite={() => appStore.toggleFavorite(card.id)}
-          />
+          <div class="min-w-0" data-testid={TEST_IDS.binderCardTile}>
+            <CardThumbCompact
+              {card}
+              ownedCount={committed.collection[card.id] ?? 0}
+              isFavorite={committed.favorites.includes(card.id)}
+              imprintTag={committed.cardImprints[card.id] ?? null}
+              onInspect={() => appStore.openModal({ kind: "card", card })}
+              onToggleFavorite={() => appStore.toggleFavorite(card.id)}
+            />
+          </div>
         {/each}
       </div>
     {:else}
       <div class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
         {#each pagedCards as card (card.id)}
           {@const owned = committed.collection[card.id] ?? 0}
-          <CardFace
-            {card}
-            ownedCount={owned}
-            unowned={owned <= 0}
-            compact={true}
-            imprintTag={committed.cardImprints[card.id] ?? null}
-            catalogIndex={cardIndexById.get(card.id)}
-            catalogTotal={totalCatalogCount}
-            onclick={() => appStore.openModal({ kind: "card", card })}
-          />
+          <div class="min-w-0" data-testid={TEST_IDS.binderCardTile}>
+            <CardFace
+              {card}
+              ownedCount={owned}
+              unowned={owned <= 0}
+              compact={true}
+              imprintTag={committed.cardImprints[card.id] ?? null}
+              catalogIndex={cardIndexById.get(card.id)}
+              catalogTotal={totalCatalogCount}
+              onclick={() => appStore.openModal({ kind: "card", card })}
+            />
+          </div>
         {/each}
       </div>
     {/if}
@@ -686,14 +764,14 @@
     <!-- DREAM ROSTER TACTICAL BOARD (Unlocked at pack #2! 5v5 1T-2D-2S / 6v6 + M15 Cascade + Nostalgia Coach Brief) -->
     {#if !appStore.unlocked.dreamRoster}
       <div class="rounded-2xl border border-dashed border-[#181B20]/20 bg-[#FFFFFF] p-6 text-center text-sm text-[#474D57]">
-        5v5 梦之队战术板将在开启 <strong>第 2 包</strong> 后即刻解锁（当前已开 {committed.totalPacksOpened} 包）。
+        {i18n.m.binder.rosterLockedNotice(committed.totalPacksOpened)}
         <div class="mt-3">
           <button
             type="button"
             onclick={() => appStore.navigate("/")}
             class="hit-target rounded-xl bg-[#B84400] px-4 py-2 text-xs font-bold text-[#FFFFFF]"
           >
-            返回开包台拆第 2 包
+            {i18n.m.binder.rosterLockedCta}
           </button>
         </div>
       </div>
@@ -701,11 +779,18 @@
       <div class="flex flex-col gap-4 rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-4 shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#181B20]/10 pb-3">
           <div>
-            <h1 class="text-base font-bold text-[#181B20]">
-              历史梦之队战术板 · {committed.roster.format === "5v5" ? "OW2 5v5 (1T-2D-2S)" : "经典 6v6 (2T-2D-2S)"}
-            </h1>
-            <p class="text-xs text-[#474D57]">
-              仅限已拥有卡牌上阵，同位按 matchesRole 校验，严禁同一选手跨版本重复上阵；首次激活新化学反应享 -1m 补给加速。
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-base font-bold text-[#181B20]">
+                {committed.roster.format === "5v5"
+                  ? i18n.m.binder.rosterTitle5v5
+                  : i18n.m.binder.rosterTitle6v6}
+              </h1>
+              <span class="rounded bg-[#F5F2EB] px-2 py-0.5 font-mono-num text-[11px] font-semibold text-[#474D57]">
+                {displayRosterName}
+              </span>
+            </div>
+            <p class="mt-0.5 text-xs text-[#474D57]">
+              {i18n.m.binder.rosterSubtitle}
             </p>
           </div>
           <div class="flex items-center gap-1.5">
@@ -735,8 +820,13 @@
                   OVR {rosterValidation.averageOvr.toFixed(1)}
                 </span>
                 <span class="font-mono-num text-xs text-[#474D57]">
-                  已上阵 {rosterValidation.filledCount} / {rosterValidation.requiredCount}
-                  {rosterValidation.isComplete ? " · 完整合规 ✓" : ""}
+                  {i18n.m.binder.rosterSlotted(
+                    rosterValidation.filledCount,
+                    rosterValidation.requiredCount,
+                  )}
+                  {#if rosterValidation.isComplete}
+                    {" · "}{i18n.m.binder.rosterCompleteBadge}
+                  {/if}
                 </span>
               </div>
               <div class="mt-2 grid grid-cols-3 gap-1.5 font-mono-num text-[11px]">
@@ -751,20 +841,21 @@
 
             <div>
               <p class="text-xs font-bold text-[#181B20]">
-                团队化学反应（已激活 {rosterValidation.activeReactions.length} 项）
+                {i18n.m.binder.reactionsTitle(rosterValidation.activeReactions.length)}
               </p>
               {#if rosterValidation.activeReactions.length === 0}
                 <p class="mt-1 text-xs text-[#555C66]">
-                  尝试组合同王朝核心（≥3 人）、同国家队（≥4 人）、四时代全满贯或主辅+枪辅完整支援轴激活级联共振。
+                  {i18n.m.binder.reactionsEmptyHint}
                 </p>
               {:else}
                 <div class="mt-1.5 flex flex-wrap gap-1.5">
                   {#each rosterValidation.activeReactions as rx (rx.code)}
+                    {@const rxText = formatRosterReaction(rx)}
                     <span
                       class="rounded-full border border-[#047857]/30 bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-bold text-[#047857]"
-                      title={rx.detail}
+                      title={rxText.detail}
                     >
-                      {rx.label}
+                      {rxText.label}
                     </span>
                   {/each}
                 </div>
@@ -788,14 +879,14 @@
                 }`}
               >
                 <div class="flex items-center justify-between text-xs">
-                  <span class="font-mono-num font-bold text-[#181B20]">{SLOT_LABELS[slot]}</span>
+                  <span class="font-mono-num font-bold text-[#181B20]">{formatRosterSlot(slot)}</span>
                   {#if slottedCard}
                     <button
                       type="button"
                       onclick={() => appStore.setRosterSlot(slot, null)}
                       class="hit-target px-1.5 text-[11px] font-semibold text-[#BE123C] hover:underline"
                     >
-                      移出
+                      {i18n.m.binder.removeSlotBtn}
                     </button>
                   {/if}
                 </div>
@@ -813,7 +904,7 @@
                     onclick={() => (pickingSlot = slot)}
                     class="hit-target flex min-h-[160px] flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#181B20]/20 bg-[#FFFFFF] p-4 text-xs font-bold text-[#555C66] hover:border-[#B84400] hover:text-[#B84400]"
                   >
-                    + 选择 {ROSTER_SLOT_ROLES[slot]} 选手
+                    {i18n.m.binder.pickSlotPrompt(formatRoleFull(ROSTER_SLOT_ROLES[slot]))}
                   </button>
                 {/if}
               </div>
@@ -826,7 +917,7 @@
           <aside class="rounded-xl border border-[#181B20]/18 bg-[#FAF7F2] p-4">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#181B20]/14 pb-2">
               <span class="font-mono-num text-[11px] font-bold tracking-widest text-[#9A4D00]">
-                OW ARCHIVE DISPATCH · 跨时代怀旧主教练战报
+                {i18n.m.binder.coachDispatchHeader}
               </span>
               <span class="rounded bg-[#181B20] px-2 py-0.5 font-mono-num text-[11px] font-bold text-[#F5F2EB]">
                 {coachBrief.eraSpanLabel}
@@ -847,19 +938,19 @@
           <div class="rounded-xl border-2 border-[#B84400] bg-[#FFF7ED] p-3.5">
             <div class="mb-2 flex items-center justify-between">
               <h3 class="text-xs font-bold text-[#181B20]">
-                为 {SLOT_LABELS[pickingSlot]} 选择已拥有候选选手（共 {slotCandidates.length} 名合规）
+                {i18n.m.binder.slotPickerTitle(formatRosterSlot(pickingSlot), slotCandidates.length)}
               </h3>
               <button
                 type="button"
                 onclick={() => (pickingSlot = null)}
                 class="hit-target rounded-md bg-[#FFFFFF] px-2.5 py-1 text-xs font-semibold text-[#181B20]"
               >
-                收起
+                {i18n.m.common.collapse}
               </button>
             </div>
             {#if slotCandidates.length === 0}
               <p class="text-xs text-[#474D57]">
-                暂无可上阵的 {ROSTER_SLOT_ROLES[pickingSlot]} 已拥有卡牌，快去开包补充阵容吧。
+                {i18n.m.binder.slotPickerEmpty(formatRoleFull(ROSTER_SLOT_ROLES[pickingSlot]))}
               </p>
             {:else}
               <div class="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 md:grid-cols-3">
@@ -877,7 +968,7 @@
                     <div class="min-w-0">
                       <p class="truncate font-bold text-[#181B20]">{cand.handle}</p>
                       <p class="truncate font-mono-num text-[11px] text-[#555C66]">
-                        {cand.era} · {cand.teamCode} · {cand.subRole}
+                        {cand.era} · {cand.teamCode} · {formatSubRole(cand.subRole, true)}
                       </p>
                     </div>
                     <span class="ml-2 shrink-0 font-mono-num font-extrabold text-[#B84400]">

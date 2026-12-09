@@ -102,6 +102,7 @@ export function detectTelemetryContext(params: {
   audioOn: boolean;
   fastMode: boolean;
   returningLocal: boolean;
+  locale?: "zh" | "en" | "es";
 }): TelemetryContext {
   const host = globalThis as BrowserViewportHost;
   const width = typeof host.innerWidth === "number" ? host.innerWidth : 1280;
@@ -116,15 +117,22 @@ export function detectTelemetryContext(params: {
     else if (coarse) input = "touch";
   }
 
-  const navLang =
-    typeof navigator !== "undefined" && navigator.language
-      ? navigator.language.toLowerCase()
-      : "zh";
-  const lang: TelemetryContext["lang"] = navLang.startsWith("zh")
-    ? "zh"
-    : navLang.startsWith("en")
-      ? "en"
-      : "other";
+  let lang: TelemetryContext["lang"];
+  if (params.locale) {
+    lang = params.locale;
+  } else {
+    const navLang =
+      typeof navigator !== "undefined" && navigator.language
+        ? navigator.language.toLowerCase()
+        : "en";
+    lang = navLang.startsWith("zh")
+      ? "zh"
+      : navLang.startsWith("es")
+        ? "es"
+        : navLang.startsWith("en")
+          ? "en"
+          : "other";
+  }
 
   const reducedMotion =
     typeof host.matchMedia === "function"

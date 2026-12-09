@@ -431,7 +431,7 @@ export interface ExperimentLayerConfig {
 export interface TelemetryContext {
   vp: "mobile" | "tablet" | "desktop";
   input: "touch" | "mouse" | "hybrid";
-  lang: "zh" | "en" | "other";
+  lang: "zh" | "en" | "es" | "other";
   audio: boolean;
   fast: boolean;
   reduced_motion: boolean;

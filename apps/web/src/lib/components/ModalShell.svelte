@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, type Snippet } from "svelte";
+  import { i18n } from "../i18n/index.svelte.js";
 
   interface Props {
     titleId: string;
@@ -159,7 +160,7 @@
       <button
         type="button"
         onclick={onClose}
-        aria-label="关闭弹窗"
+        aria-label={i18n.ready ? i18n.m.modal.closeAria : "Close"}
         class="hit-target inline-flex shrink-0 items-center justify-center rounded-lg border border-[#181B20]/18 bg-[#FFFFFF] px-2.5 py-1 text-sm font-semibold text-[#181B20] hover:bg-[#EAE5DA]"
       >
         <span aria-hidden="true">✕</span>

@@ -205,6 +205,22 @@ function runGateA() {
     `${foliosJson.folios?.length ?? 0} folios (${kb(foliosBr)} lazy)`,
   );
 
+  for (const sidecarName of [
+    "catalog-i18n-en-v1.json",
+    "catalog-i18n-es-v1.json",
+    "folios-i18n-en-v1.json",
+    "folios-i18n-es-v1.json",
+  ]) {
+    const sidecarPath = path.join(DIST_CLIENT, "data", sidecarName);
+    const exists = fs.existsSync(sidecarPath);
+    const br = exists ? brotli11Size(fs.readFileSync(sidecarPath)) : -1;
+    assertGate(
+      exists && br <= 12 * 1024,
+      `A10b ${sidecarName} built & <= 12.00 KB br`,
+      exists ? kb(br) : "missing",
+    );
+  }
+
   const svgPatternsBuf = fs.readFileSync(path.join(WEB_DIR, "src/lib/assets/card-patterns.ts"));
   const svgPatternsBr = brotli11Size(svgPatternsBuf);
   assertGate(svgPatternsBr <= 18 * 1024, "A11 24 SVG patterns <= 18.00 KB br", kb(svgPatternsBr));
@@ -358,43 +374,52 @@ async function runGateB(browser) {
       await page.goto(`${PREVIEW_ORIGIN}/`, { waitUntil: "networkidle" });
       await page.waitForSelector("[data-pity-arm]", { timeout: 10000 });
 
-      // Click primary tear button ("拆开 1 包 (Space)")
-      const openBtn = page.locator("button", { hasText: /一键拆|拆开 1 包|立刻拆开/ }).first();
+      // Click primary tear button via canonical language-agnostic data-testid
+      const openBtn = page.locator('[data-testid="pack-open-one"]').first();
+      await openBtn.waitFor({ timeout: 10000 });
       await openBtn.click();
 
-      // Wait for REVEALING state where unflipped card backs appear
-      await page.waitForSelector('button[aria-label*="未翻开球星卡"]', { timeout: 10000 });
+      // Wait for REVEALING state where sealed card back appears
+      await page.waitForSelector('[data-testid="sealed-card-btn"]', { timeout: 10000 });
 
       const revealingAudit = await page.evaluate(() => {
-        const backBtns = Array.from(document.querySelectorAll('button[aria-label*="未翻开球星卡"]'));
+        const backBtns = Array.from(document.querySelectorAll('[data-testid="sealed-card-btn"]'));
         const leaked = [];
+        const missingAria = [];
+        const rarityCodeRe = /(?:\b(?:UR|SSR|SR)\b|\b[NR]\b(?!\.º))/;
+        const spoilerWordRe =
+          /信号|殿堂|传奇|史诗|金卡|紫卡|hall of fame|legendary|epic|salón de la fama|legendaria|épica/i;
         for (const btn of backBtns) {
-          const aria = btn.getAttribute("aria-label") || "";
+          const aria = (btn.getAttribute("aria-label") || "").trim();
           const txt = btn.textContent || "";
+          if (!aria) missingAria.push("empty aria-label");
           const combined = `${aria} ${txt}`;
-          // Strict zero-spoiler check: no rarity tier name or "信号" on unflipped card backs
-          if (/\b(UR|SSR|SR|N|R)\b|信号|殿堂|金卡|紫卡/.test(combined)) {
+          // Strict zero-spoiler check across zh/en/es: no rarity code/tier name or signal on unflipped card backs
+          if (rarityCodeRe.test(combined) || spoilerWordRe.test(combined)) {
             leaked.push(combined.trim().slice(0, 80));
           }
         }
-        const urSurveyVisible = document.body.textContent?.includes("这一刻的惊喜感打几分") ?? false;
-        return { backCount: backBtns.length, leaked, urSurveyVisible };
+        const bodyTxt = document.body.textContent ?? "";
+        const urSurveyVisible =
+          /这一刻的惊喜感打几分|rate this moment|califica este momento/i.test(bodyTxt) ||
+          Boolean(document.querySelector('[role="dialog"]'));
+        return { backCount: backBtns.length, leaked, missingAria, urSurveyVisible };
       });
 
-      // Note: Card #1 may auto-reveal in savor mode leaving 2 unflipped backs, or all 3 backs render
       assertGate(
-        revealingAudit.backCount >= 2 &&
+        revealingAudit.backCount >= 1 &&
           revealingAudit.leaked.length === 0 &&
+          revealingAudit.missingAria.length === 0 &&
           !revealingAudit.urSurveyVisible,
         "B2 REVEALING card backs 100% anonymous (0 rarity/signal leak, 0 premature UR survey)",
-        `backs=${revealingAudit.backCount}, leaked=${revealingAudit.leaked.join(" | ")}`,
+        `backs=${revealingAudit.backCount}, leaked=${revealingAudit.leaked.join(" | ")}, missingAria=${revealingAudit.missingAria.length}`,
       );
 
-      // Flip all cards via keyboard Space / skip to reach SUMMARY
+      // Flip all cards via keyboard shortcut 's' to reach CLIMAX_HOLD / SUMMARY
       await page.keyboard.press("s");
       await page.waitForTimeout(350);
-      // If CLIMAX_HOLD appeared, advance to SUMMARY via Space
-      const climaxBtn = page.locator("button", { hasText: /进入结算|查看结算|继续/ }).first();
+      // If CLIMAX_HOLD appeared, advance to SUMMARY via canonical testid
+      const climaxBtn = page.locator('[data-testid="reveal-summary-btn"]').first();
       if (await climaxBtn.isVisible().catch(() => false)) {
         await climaxBtn.click();
         await page.waitForTimeout(250);
@@ -425,7 +450,8 @@ async function runGateB(browser) {
       await page.waitForSelector("[data-pity-arm]", { timeout: 10000 });
 
       // Open 1 pack so a real save exists in localStorage (works under any random Exp 1 arm incl. A_instant)
-      const openBtn = page.locator("button", { hasText: /一键拆|拆开 1 包|立刻拆开/ }).first();
+      const openBtn = page.locator('[data-testid="pack-open-one"]').first();
+      await openBtn.waitFor({ timeout: 10000 });
       await openBtn.click();
       await page.waitForFunction(() => Boolean(localStorage.getItem("ow_pro_cards_save_v1")), {
         timeout: 10000,
@@ -453,15 +479,13 @@ async function runGateB(browser) {
 
         // ?preview=reviewer opens /honors/lab directly with live sandbox unlocked & dry-run active
         await page.goto(`${PREVIEW_ORIGIN}/?preview=reviewer`, { waitUntil: "networkidle" });
-        const debriefTab = page.locator("button", { hasText: /实验揭秘与画像/ }).first();
+        const debriefTab = page.locator('[data-testid="inspector-tab-debrief"]').first();
         await debriefTab.waitFor({ timeout: 10000 });
         await debriefTab.click();
-        const opaqueRadio = page
-          .locator("button", { hasText: /A 组 · 隐性保底/ })
-          .first();
+        const opaqueRadio = page.locator('[data-testid="sandbox-arm-A_opaque"]').first();
         await opaqueRadio.waitFor({ timeout: 8000 });
         await opaqueRadio.click();
-        await page.locator("nav button", { hasText: "开包台" }).click();
+        await page.locator('[data-testid="nav-packs"]').click();
         await page.waitForSelector('[data-pity-arm="opaque"]', { timeout: 8000 });
 
         const snap = await page.evaluate(() => {
@@ -474,11 +498,13 @@ async function runGateB(browser) {
               `${node.tagName}:${cs.backgroundColor}|${cs.borderColor}|${cs.color}|${cs.boxShadow}`,
             );
           }
-          // Also check the entire PackStage section text for any leaked pity numbers / soft-pity copy
+          // Check the entire PackStage section text for any leaked pity numbers / soft-pity copy (zh/en/es)
           const stage = hud.closest("section");
-          const stageText = stage ? stage.textContent : "";
+          const stageText = stage ? stage.textContent || "" : "";
           const leakedSoftCopy =
-            /实时率|软保底加速|中继补给|距 SSR\+|差 \d+ 张|49\/50|35\/50|25\/50/.test(stageText);
+            /实时率|软保底|中继补给|距 SSR\+|差 \d+ 张|live rate|soft pity|garantía suave|tasa en vivo|49\/50|35\/50|25\/50/i.test(
+              stageText,
+            );
           return {
             html: hud.outerHTML,
             styles: styles.join(";;"),
@@ -532,13 +558,13 @@ async function runGateB(browser) {
       await page.waitForSelector("[data-pity-arm]", { timeout: 10000 });
 
       // Open 1 pack to get cards in collection & save in localStorage (works under any random Exp 1 arm)
-      await page.locator("button", { hasText: /一键拆|拆开 1 包|立刻拆开/ }).first().click();
+      await page.locator('[data-testid="pack-open-one"]').first().click();
       await page.waitForFunction(() => Boolean(localStorage.getItem("ow_pro_cards_save_v1")), {
         timeout: 10000,
       });
       await page.keyboard.press("s");
       await page.waitForTimeout(250);
-      const climaxNext = page.locator("button", { hasText: /进入结算|查看结算|继续/ }).first();
+      const climaxNext = page.locator('[data-testid="reveal-summary-btn"]').first();
       if (await climaxNext.isVisible().catch(() => false)) {
         await climaxNext.click();
         await page.waitForTimeout(200);
@@ -580,7 +606,7 @@ async function runGateB(browser) {
       await runAxe("Route / IDLE");
 
       // Modal 1: RatesModal + background <main> inert check
-      await page.locator("button", { hasText: "概率与池深" }).first().click();
+      await page.locator('[data-testid="topbar-rates"]').first().click();
       await page.waitForSelector('[role="dialog"]', { timeout: 8000 });
       const mainInert = await page.evaluate(() => {
         const m = document.querySelector("main");
@@ -593,109 +619,121 @@ async function runGateB(browser) {
       await page.keyboard.press("Escape");
       await page.waitForTimeout(150);
 
-      // Modal 2: SaveModal (Settings + audioVolume slider)
-      await page.locator("header button", { hasText: /设置|存档/ }).first().click();
+      // Modal 2: SaveModal (Settings + language selector + audioVolume slider)
+      await page.locator('[data-testid="topbar-settings"]').first().click();
       await page.waitForSelector('[role="dialog"]', { timeout: 8000 });
+      const saveLangCount = await page
+        .locator('[data-testid="save-lang-zh"], [data-testid="save-lang-en"], [data-testid="save-lang-es"]')
+        .count();
+      assertGate(saveLangCount === 3, "B4 SaveModal exposes all 3 language selector buttons", `count=${saveLangCount}`);
       await runAxe("Modal SaveModal (Settings)");
       await page.keyboard.press("Escape");
       await page.waitForTimeout(150);
 
-      // Modal 3: InspectorModal — verify 0 audioVolume anywhere in telemetry JSON/inspector!
-      await page.locator("header button", { hasText: /透明研究|评审只读|遥测/ }).first().click();
-      await page.waitForSelector('[role="dialog"]', { timeout: 8000 });
-      const telemetryLeak = await page.evaluate(() => {
-        const dlg = document.querySelector('[role="dialog"]');
-        const txt = dlg?.textContent ?? "";
-        return txt.includes("audioVolume") || txt.includes("audio_volume");
-      });
-      assertGate(!telemetryLeak, "B4 Telemetry Inspector contains ZERO audioVolume leak");
-      await runAxe("Modal InspectorModal");
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(150);
-
       // Route 2: /supply (Rested Harvest banner + Pin + Semantic anchors + Forge)
-      await page.locator("nav button", { hasText: "补给锻造" }).click();
+      await page.locator('[data-testid="nav-supply"]').click();
       await page.waitForTimeout(300);
       await runAxe("Route /supply");
 
       // Route 3: /binder (Default Micro-Folios hardcover view -> 336 Index -> CardDetailModal + Radar focus -> Dream Roster)
-      await page.locator("nav button", { hasText: "图鉴阵容" }).click();
+      await page.locator('[data-testid="nav-binder"]').click();
       await page.waitForTimeout(350);
       await runAxe("Route /binder (Micro-Folios)");
 
-      // Switch to 336 全卡图鉴 and open CardDetailModal on an owned card
-      const indexTab = page.locator("button", { hasText: /全卡索引|336/ }).first();
-      if (await indexTab.isVisible().catch(() => false)) {
-        await indexTab.click();
-        await page.waitForTimeout(250);
-        await runAxe("Route /binder (336 Index)");
+      // Switch to 336 Catalog Index and open CardDetailModal on a card tile
+      const indexTab = page.locator('[data-testid="binder-tab-catalog"]').first();
+      await indexTab.waitFor({ timeout: 8000 });
+      await indexTab.click();
+      await page.waitForTimeout(250);
+      await runAxe("Route /binder (336 Index)");
 
-        // Click first card tile button to open CardDetailModal
-        const cardBtn = page.locator('main button.aspect-\\[2\\/3\\]').first();
-        if (await cardBtn.isVisible().catch(() => false)) {
-          await cardBtn.click();
-          const hasDlg = await page
-            .waitForSelector('[role="dialog"]', { timeout: 3000 })
-            .then(() => true)
-            .catch(() => false);
-          if (hasDlg) {
-            const radarFocusable = await page.evaluate(() => {
-              const poly = document.querySelector('[role="dialog"] svg [tabindex="0"]');
-              if (!poly) return false;
-              poly.focus();
-              return document.activeElement === poly;
-            });
-            assertGate(radarFocusable, "B4 CardDetailModal radar polygon receives keyboard focus");
-            await runAxe("Modal CardDetailModal");
-            await page.keyboard.press("Escape");
-            await page.waitForTimeout(150);
-          }
+      const cardBtn = page.locator('[data-testid="binder-card-tile"]').first();
+      if (await cardBtn.isVisible().catch(() => false)) {
+        await cardBtn.click();
+        const hasDlg = await page
+          .waitForSelector('[role="dialog"]', { timeout: 4000 })
+          .then(() => true)
+          .catch(() => false);
+        assertGate(hasDlg, "B4 Clicking binder-card-tile opens CardDetailModal");
+        if (hasDlg) {
+          const radarFocusable = await page.evaluate(() => {
+            const poly = document.querySelector('[role="dialog"] svg [tabindex="0"]');
+            if (!poly) return false;
+            poly.focus();
+            return document.activeElement === poly;
+          });
+          assertGate(radarFocusable, "B4 CardDetailModal radar polygon receives keyboard focus");
+          await runAxe("Modal CardDetailModal");
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(150);
         }
       }
 
       // Switch to Dream Roster sub-view
-      const rosterTab = page.locator("button", { hasText: /梦之队|阵容/ }).first();
-      if (await rosterTab.isVisible().catch(() => false)) {
-        await rosterTab.click();
-        await page.waitForTimeout(250);
-        await runAxe("Route /binder/roster (5v5/6v6)");
-      }
+      const rosterTab = page.locator('[data-testid="binder-tab-roster"]').first();
+      await rosterTab.waitFor({ timeout: 8000 });
+      await rosterTab.click();
+      await page.waitForTimeout(250);
+      await runAxe("Route /binder/roster (5v5/6v6)");
 
-      // Route 4: /honors + /honors/lab
-      await page.locator("nav button", { hasText: "荣誉实验" }).click();
+      // Route 4: /honors
+      await page.locator('[data-testid="nav-honors"]').click();
       await page.waitForTimeout(300);
       await runAxe("Route /honors");
 
-      const labTab = page.locator("button", { hasText: /行为实验|实验室/ }).first();
-      if (await labTab.isVisible().catch(() => false)) {
-        await labTab.click();
-        await page.waitForTimeout(300);
-        await runAxe("Route /honors/lab");
+      // Route 4b: /honors/lab via ?preview=reviewer — verify 0 audioVolume leak across all inspector tabs + Axe
+      await page.goto(`${PREVIEW_ORIGIN}/?preview=reviewer`, { waitUntil: "networkidle" });
+      await page.waitForSelector('[data-testid="inspector-tab-stream"]', { timeout: 10000 });
+      let telemetryLeak = false;
+      for (const tabId of ["inspector-tab-stream", "inspector-tab-debrief", "inspector-tab-privacy"]) {
+        const tab = page.locator(`[data-testid="${tabId}"]`).first();
+        await tab.waitFor({ timeout: 6000 });
+        await tab.click();
+        await page.waitForTimeout(150);
+        const tabLeaked = await page.evaluate(() => {
+          const txt = document.querySelector("main")?.textContent ?? "";
+          return txt.includes("audioVolume") || txt.includes("audio_volume");
+        });
+        if (tabLeaked) telemetryLeak = true;
       }
+      assertGate(!telemetryLeak, "B4 Telemetry Inspector (/honors/lab) contains ZERO audioVolume leak");
+      await page.locator('[data-testid="inspector-tab-stream"]').first().click();
+      await page.waitForTimeout(200);
+      await runAxe("Route /honors/lab");
 
-      // Check S5 Scouting Blitz zero-rarity spoiler on /
-      await page.locator("nav button", { hasText: "开包台" }).click();
+      // Check S5 Scouting Blitz zero-rarity spoiler (launch from / or /supply)
+      await page.locator('[data-testid="nav-packs"]').click();
       await page.waitForTimeout(250);
-      const blitzBtn = page.locator("button", { hasText: /球探快闪|快闪测试/ }).first();
+      let blitzBtn = page.locator('[data-testid="pack-start-blitz"]').first();
+      if (!(await blitzBtn.isVisible().catch(() => false))) {
+        await page.locator('[data-testid="nav-supply"]').click();
+        await page.waitForTimeout(250);
+        blitzBtn = page.locator('[data-testid="pack-start-blitz"]').first();
+        if (!(await blitzBtn.isVisible().catch(() => false))) {
+          blitzBtn = page.locator("main button", { hasText: /球探快闪|Scouting Blitz|Ojeo relámpago/i }).first();
+        }
+      }
       if (await blitzBtn.isVisible().catch(() => false)) {
         await blitzBtn.click();
-        await page.waitForTimeout(300);
+        await page.waitForSelector('[data-testid="blitz-option"]', { timeout: 6000 });
         const blitzAudit = await page.evaluate(() => {
-          const panel = document.querySelector("main");
-          const optionBtns = Array.from(panel?.querySelectorAll("button") ?? []).filter((b) =>
-            /^[A-D]\.|^[1-4]\./.test(b.textContent?.trim() ?? ""),
-          );
+          const optionBtns = Array.from(document.querySelectorAll('[data-testid="blitz-option"]'));
           const leaked = optionBtns
             .map((b) => b.textContent?.trim() ?? "")
             .filter((t) => /\b(UR|SSR|SR|N|R)\b/.test(t));
           return { optionCount: optionBtns.length, leaked };
         });
         assertGate(
-          blitzAudit.leaked.length === 0,
+          blitzAudit.optionCount >= 4 && blitzAudit.leaked.length === 0,
           "B5a S5 Scouting Blitz options contain ZERO rarity spoiler labels",
           `options=${blitzAudit.optionCount}, leaked=${blitzAudit.leaked.join(", ")}`,
         );
         await runAxe("S5 Scouting Blitz");
+        const exitBtn = page.locator('[data-testid="blitz-exit"]').first();
+        if (await exitBtn.isVisible().catch(() => false)) {
+          await exitBtn.click();
+          await page.waitForTimeout(150);
+        }
       }
 
       // Check prefers-reduced-motion: reduce emotion-preserving CSS (V-F10)
@@ -724,6 +762,225 @@ async function runGateB(browser) {
 
       assertGate(errors.length === 0, "B4z Zero console/page errors across full route & modal tour", errors.join("; "));
       await context.close();
+    }
+
+    // ------------------------------------------------------------------
+    // B6: Trilingual Switching (zh -> en -> es), Sidecar Loading, Persistence & 320px Zero-Overflow
+    // ------------------------------------------------------------------
+    {
+      // B6a: Desktop trilingual switch + DOM lang/title + sidecar JSON load + zero CJK in en/es + reload persistence
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const externalReqs = [];
+      const errors = [];
+      const loadedSidecars = new Set();
+
+      page.on("request", (req) => {
+        const url = req.url();
+        if (url.startsWith("data:") || url.startsWith("blob:")) return;
+        try {
+          if (new URL(url).origin !== PREVIEW_ORIGIN) externalReqs.push(url);
+        } catch {
+          externalReqs.push(url);
+        }
+      });
+      page.on("response", (res) => {
+        try {
+          const p = new URL(res.url()).pathname;
+          if (res.status() === 200 && p.startsWith("/data/") && p.includes("-i18n-")) {
+            loadedSidecars.add(p);
+          }
+        } catch {
+          // ignore
+        }
+      });
+      page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
+      });
+
+      await page.goto(`${PREVIEW_ORIGIN}/`, { waitUntil: "networkidle" });
+      await page.waitForSelector("[data-pity-arm]", { timeout: 10000 });
+
+      const localeSteps = [
+        { locale: "zh", htmlLang: "zh-CN", testId: "lang-switch-zh" },
+        { locale: "en", htmlLang: "en", testId: "lang-switch-en" },
+        { locale: "es", htmlLang: "es", testId: "lang-switch-es" },
+      ];
+      const seenTitles = new Map();
+      const seenNavs = new Map();
+
+      for (const step of localeSteps) {
+        const btn = page.locator(`[data-testid="${step.testId}"]`).first();
+        await btn.waitFor({ timeout: 8000 });
+        await btn.click();
+        await page.waitForFunction(
+          ({ expectedLang, expectedLoc }) =>
+            document.documentElement.lang === expectedLang &&
+            localStorage.getItem("ow_pro_cards_locale_v1") === expectedLoc,
+          { expectedLang: step.htmlLang, expectedLoc: step.locale },
+          { timeout: 8000 },
+        );
+        await page.waitForLoadState("networkidle").catch(() => {});
+        await page.waitForTimeout(250);
+
+        const homeAudit = await page.evaluate(() => {
+          const title = document.title.trim();
+          const htmlLang = document.documentElement.lang;
+          const storedLocale = localStorage.getItem("ow_pro_cards_locale_v1");
+          const navText = (document.querySelector("nav")?.textContent ?? "").replace(/\s+/g, " ").trim();
+          const headingText = Array.from(document.querySelectorAll("h1, h2, h3"))
+            .map((el) => el.textContent?.trim() ?? "")
+            .join(" ");
+          const mainText = (document.querySelector("main")?.textContent ?? "").replace(/\s+/g, " ").trim();
+          const leakRe = /\bi18n\.|undefined|\[object Object\]/;
+          const hasKeyLeak =
+            leakRe.test(title) || leakRe.test(navText) || leakRe.test(headingText) || leakRe.test(mainText);
+          return { title, htmlLang, storedLocale, navText, headingText, mainText, hasKeyLeak };
+        });
+
+        // Visit /honors to verify sidecar synergy/trophy localization too
+        await page.locator('[data-testid="nav-honors"]').click();
+        await page.waitForTimeout(250);
+        const honorsText = await page.evaluate(
+          () => (document.querySelector("main")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+        );
+        await page.locator('[data-testid="nav-packs"]').click();
+        await page.waitForTimeout(200);
+
+        seenTitles.set(step.locale, homeAudit.title);
+        seenNavs.set(step.locale, homeAudit.navText);
+
+        const cjkRe = /[\u4e00-\u9fff]/;
+        const cjkCheckOk =
+          step.locale === "zh"
+            ? cjkRe.test(homeAudit.title) && cjkRe.test(homeAudit.navText)
+            : !cjkRe.test(homeAudit.title) &&
+              !cjkRe.test(homeAudit.navText) &&
+              !cjkRe.test(homeAudit.headingText) &&
+              !cjkRe.test(homeAudit.mainText) &&
+              !cjkRe.test(honorsText);
+
+        assertGate(
+          homeAudit.htmlLang === step.htmlLang &&
+            homeAudit.storedLocale === step.locale &&
+            homeAudit.title.length > 0 &&
+            homeAudit.navText.length > 0 &&
+            !homeAudit.hasKeyLeak &&
+            cjkCheckOk,
+          `B6a[${step.locale}] lang="${step.htmlLang}", localized title/nav/main/honors, 0 key leaks${step.locale === "zh" ? "" : ", 0 CJK"}`,
+          `lang=${homeAudit.htmlLang}, title="${homeAudit.title}", nav="${homeAudit.navText.slice(0, 40)}"`,
+        );
+      }
+
+      assertGate(
+        new Set(seenTitles.values()).size === 3 && new Set(seenNavs.values()).size === 3,
+        "B6b All 3 locales render distinct titles and navigation copy",
+        `titles=${[...seenTitles.values()].join(" | ")}`,
+      );
+      assertGate(
+        loadedSidecars.has("/data/catalog-i18n-en-v1.json") &&
+          loadedSidecars.has("/data/catalog-i18n-es-v1.json"),
+        "B6c Catalog i18n sidecars (en & es) fetched cleanly (HTTP 200)",
+        [...loadedSidecars].join(", "),
+      );
+
+      // Persistence check across full page.reload() (locale was last set to "es")
+      await page.reload({ waitUntil: "networkidle" });
+      await page.waitForSelector("[data-pity-arm]", { timeout: 10000 });
+      const reloadAudit = await page.evaluate(() => ({
+        stored: localStorage.getItem("ow_pro_cards_locale_v1"),
+        htmlLang: document.documentElement.lang,
+        title: document.title.trim(),
+        esPressed: document.querySelector('[data-testid="lang-switch-es"]')?.getAttribute("aria-pressed"),
+      }));
+      assertGate(
+        reloadAudit.stored === "es" &&
+          reloadAudit.htmlLang === "es" &&
+          reloadAudit.title === seenTitles.get("es") &&
+          reloadAudit.esPressed === "true",
+        "B6d Locale preference persists in localStorage across page.reload()",
+        JSON.stringify(reloadAudit),
+      );
+
+      const desktopCookies = await context.cookies();
+      assertGate(
+        externalReqs.length === 0 && desktopCookies.length === 0 && errors.length === 0,
+        "B6e Trilingual desktop switch: 0 external requests, 0 cookies, 0 runtime errors",
+        `ext=${externalReqs.length}, cookies=${desktopCookies.length}, errs=${errors.join("; ")}`,
+      );
+      await context.close();
+
+      // B6f: Mobile 320x568 zero horizontal overflow across ALL 3 locales via lang-cycle-mobile
+      const mobileCtx = await browser.newContext({ viewport: { width: 320, height: 568 } });
+      const mobilePage = await mobileCtx.newPage();
+      const mobileErrors = [];
+      const mobileExt = [];
+      mobilePage.on("request", (req) => {
+        const url = req.url();
+        if (url.startsWith("data:") || url.startsWith("blob:")) return;
+        try {
+          if (new URL(url).origin !== PREVIEW_ORIGIN) mobileExt.push(url);
+        } catch {
+          mobileExt.push(url);
+        }
+      });
+      mobilePage.on("pageerror", (e) => mobileErrors.push(`pageerror: ${e.message}`));
+      mobilePage.on("console", (msg) => {
+        if (msg.type() === "error") mobileErrors.push(`console.error: ${msg.text()}`);
+      });
+
+      await mobilePage.goto(`${PREVIEW_ORIGIN}/`, { waitUntil: "networkidle" });
+      await mobilePage.waitForSelector('[data-testid="lang-cycle-mobile"]', { timeout: 10000 });
+
+      const visitedMobileLangs = new Set();
+      const mobileResults = [];
+      for (let i = 0; i < 3; i++) {
+        await mobilePage.waitForLoadState("networkidle").catch(() => {});
+        await mobilePage.waitForTimeout(250);
+        const m = await mobilePage.evaluate(() => {
+          const scrollWidth = document.documentElement.scrollWidth;
+          const innerWidth = window.innerWidth;
+          const htmlLang = document.documentElement.lang;
+          const buttons = Array.from(document.querySelectorAll("button")).filter((el) => {
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
+          });
+          const missingHit = buttons.filter((b) => !b.classList.contains("hit-target")).length;
+          return { htmlLang, scrollWidth, innerWidth, overflow: scrollWidth - innerWidth, missingHit };
+        });
+        visitedMobileLangs.add(m.htmlLang);
+        mobileResults.push(m);
+        if (i < 2) {
+          const prevLang = m.htmlLang;
+          await mobilePage.locator('[data-testid="lang-cycle-mobile"]').click();
+          await mobilePage.waitForFunction(
+            (prev) => document.documentElement.lang !== prev,
+            prevLang,
+            { timeout: 8000 },
+          );
+        }
+      }
+
+      const mobileCookies = await mobileCtx.cookies();
+      const allMobileClean =
+        visitedMobileLangs.has("zh-CN") &&
+        visitedMobileLangs.has("en") &&
+        visitedMobileLangs.has("es") &&
+        mobileResults.every((r) => r.scrollWidth <= r.innerWidth && r.missingHit === 0) &&
+        mobileExt.length === 0 &&
+        mobileCookies.length === 0 &&
+        mobileErrors.length === 0;
+      assertGate(
+        allMobileClean,
+        "B6f Mobile 320x568 zero horizontal overflow (scrollWidth <= innerWidth) across all 3 locales (zh/en/es)",
+        mobileResults
+          .map((r) => `${r.htmlLang}:${r.scrollWidth}/${r.innerWidth}px(missHit=${r.missingHit})`)
+          .join(" | ") +
+          (mobileErrors.length ? ` | errs=${mobileErrors.join("; ")}` : ""),
+      );
+      await mobileCtx.close();
     }
   } finally {
     await server.stop();

@@ -243,7 +243,7 @@ export const CURATED_OWCS = [
     ovr: 95,
     stats: [93, 95, 90, 98, 96, 95],
     ratingSource: "curated",
-    honors: ["2025 斯德哥尔摩冠军", "2020 Role Star"],
+    honors: ["2025 斯德哥尔摩冠军", "2020 最佳阵容"],
     scoutNote: "欧洲滑墙卢西奥终极形态，2025 携手沙特班底斯德哥尔摩封王。",
     liquipediaSlug: "FunnyAstro",
   },
@@ -744,7 +744,7 @@ export const CURATED_OWCS = [
     ovr: 83,
     stats: [85, 84, 85, 88, 84, 82],
     ratingSource: "curated",
-    honors: ["OWCS Pacific 主力"],
+    honors: ["OWCS 太平洋赛区主力"],
     liquipediaSlug: "Ackyyy",
   },
 ];
