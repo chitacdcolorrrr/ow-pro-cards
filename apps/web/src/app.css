@@ -445,6 +445,10 @@ body {
   align-items: center;
   justify-content: center;
   width: 100%;
+  container-type: inline-size;
+}
+.v5-handle-fit-box {
+  container-type: inline-size;
 }
 .v5-dc-lug {
   position: absolute;

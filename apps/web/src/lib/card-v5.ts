@@ -224,49 +224,11 @@ export function getV5TierTokens(
   };
 }
 
-const HANDLE_FONT_TABLE: Readonly<
-  Record<"showcase" | "std" | "compact" | "thumb", readonly (readonly [number, number])[]>
-> = {
-  showcase: [
-    [32, 0.07],
-    [26, 0.05],
-    [22, 0.035],
-    [18.5, 0.02],
-    [16, 0.01],
-  ],
-  std: [
-    [23, 0.06],
-    [19.5, 0.04],
-    [16, 0.025],
-    [13.5, 0.01],
-    [11.5, -0.01],
-  ],
-  compact: [
-    [20, 0.055],
-    [17.5, 0.035],
-    [15, 0.02],
-    [13, 0.01],
-    [11, -0.015],
-  ],
-  thumb: [
-    [17, 0.045],
-    [15, 0.03],
-    [13, 0.015],
-    [11.5, -0.01],
-    [11, -0.045],
-  ],
-};
-
-/** Responsive Syne 800 sizing so 2–12 char handles never clip inside the shared-rail corner-lug frame. */
-export function getHandleFontStyle(
-  handle: string,
-  scale: "thumb" | "compact" | "std" | "showcase",
-): string {
-  const len = handle.trim().length;
-  const idx = len <= 5 ? 0 : len === 6 ? 1 : len <= 8 ? 2 : len <= 10 ? 3 : 4;
-  const [px, ls] = HANDLE_FONT_TABLE[scale][idx]!;
-  return `font-size:${px}px;letter-spacing:${ls}em;${ls > 0 ? `padding-left:${ls}em;` : ""}`;
-}
+export {
+  estimateSyne800AdvanceEm,
+  getHandleFontStyle,
+  type HandleScale,
+} from "./handle-fit.js";
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

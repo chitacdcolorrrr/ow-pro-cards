@@ -94,6 +94,7 @@
   const t = $derived(getV5TierTokens(card.rarity, false, card.teamColors[0]));
   const heroMaskUrl = $derived(getPrimaryHeroMaskUrl(card.signatureHeroes));
   const handleStyle = $derived(getHandleFontStyle(card.handle, "showcase"));
+  const backHandleStyle = $derived(getHandleFontStyle(card.handle, "back"));
   const isFav = $derived(appStore.committed.favorites.includes(card.id));
 
   const rankInfo = $derived.by(() => {
@@ -428,8 +429,11 @@
             class="relative z-10 flex items-start justify-between gap-2 border-b pb-2.5"
             style={`border-color:${t.divider};`}
           >
-            <div class="min-w-0 flex-1">
-              <div class={`font-syne truncate text-[20px] font-extrabold leading-none tracking-[0.05em] uppercase ${t.inkClass}`}>
+            <div class="v5-handle-fit-box min-w-0 flex-1">
+              <div
+                class={`font-syne max-w-full truncate font-extrabold leading-none uppercase ${t.inkClass}`}
+                style={backHandleStyle}
+              >
                 {card.handle}
               </div>
               <div

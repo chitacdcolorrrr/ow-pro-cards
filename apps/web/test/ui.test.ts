@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { estimateSyne800AdvanceEm, getHandleFontStyle } from "../src/lib/handle-fit.js";
 import { StorageAdapter } from "../src/lib/storage.js";
 import { TelemetryClient } from "../src/lib/telemetry.js";
 
@@ -232,6 +233,94 @@ describe("Web frontend hygiene, CSP, visual/audio red lines & privacy invariants
       expect(warnings.some(Boolean)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("fits every catalog handle inside showcase & binder corner-lug frames without clipping (>=11px floor)", () => {
+    const css = readFileSync(join(WEB_ROOT, "src/app.css"), "utf8");
+    expect(css).toMatch(/\.v5-dc-bracket\s*\{[^}]*container-type:\s*inline-size/s);
+    expect(css).toMatch(/\.v5-handle-fit-box\s*\{[^}]*container-type:\s*inline-size/s);
+
+    const catalog = JSON.parse(
+      readFileSync(join(WEB_ROOT, "public/data/catalog-v1.json"), "utf8"),
+    ) as { cols: string[]; rows: unknown[][] };
+    const handleIdx = catalog.cols.indexOf("handle");
+    expect(handleIdx).toBeGreaterThanOrEqual(0);
+    const handles = Array.from(
+      new Set(catalog.rows.map((row) => String(row[handleIdx]).trim())),
+    );
+    expect(handles).toContain("KMoMo");
+    expect(handles).toContain("wakawaka");
+    expect(handles).toContain("Kenmohororo");
+
+    function evalStyleWidthPx(style: string, availPx: number, handle: string): {
+      fontSizePx: number;
+      renderedPx: number;
+      hasCqi: boolean;
+    } {
+      const fsMatch = style.match(/font-size:([^;]+);/);
+      const lsMatch = style.match(/letter-spacing:([-\d.]+)em;/);
+      const padMatch = style.match(/padding-left:([-\d.]+)em;/);
+      expect(fsMatch, `missing font-size in ${style}`).not.toBeNull();
+      expect(lsMatch, `missing letter-spacing in ${style}`).not.toBeNull();
+
+      const fsRaw = fsMatch![1]!.trim();
+      const clampMatch = fsRaw.match(/^clamp\(([\d.]+)px,([\d.]+)cqi,([\d.]+)px\)$/);
+      let fontSizePx: number;
+      let hasCqi = false;
+      if (clampMatch) {
+        hasCqi = true;
+        const minPx = Number(clampMatch[1]);
+        const cqi = Number(clampMatch[2]);
+        const maxPx = Number(clampMatch[3]);
+        expect(minPx).toBeGreaterThanOrEqual(11);
+        fontSizePx = Math.max(minPx, Math.min(maxPx, (availPx * cqi) / 100));
+      } else {
+        fontSizePx = Number(fsRaw.replace(/px$/, ""));
+      }
+
+      const ls = Number(lsMatch![1]);
+      const pad = padMatch ? Number(padMatch[1]) : 0;
+      const len = handle.trim().length;
+      const advEm = estimateSyne800AdvanceEm(handle);
+      const renderedPx = (advEm + len * ls + pad) * fontSizePx;
+      return { fontSizePx, renderedPx, hasCqi };
+    }
+
+    // Showcase front across real card widths: 310px (net 242), 296px (net 228), 260px (net 192), 240px (net 172)
+    for (const availPx of [242, 228, 192, 172]) {
+      const overflows: string[] = [];
+      for (const h of handles) {
+        const style = getHandleFontStyle(h, "showcase");
+        const { fontSizePx, renderedPx, hasCqi } = evalStyleWidthPx(style, availPx, h);
+        expect(hasCqi, `${h} should use responsive cqi clamp`).toBe(true);
+        expect(fontSizePx, `${h} must keep >=11px floor`).toBeGreaterThanOrEqual(11);
+        if (renderedPx > availPx) {
+          overflows.push(`${h}(${renderedPx.toFixed(1)}px>${availPx}px @${fontSizePx.toFixed(1)}px)`);
+        }
+      }
+      expect(overflows, `Showcase overflow at net ${availPx}px`).toEqual([]);
+    }
+
+    // Back face must remain left-aligned (no padding-left) and fit at 310px (net 180px)
+    for (const h of handles) {
+      const style = getHandleFontStyle(h, "back");
+      expect(style).not.toContain("padding-left:");
+      const { renderedPx } = evalStyleWidthPx(style, 180, h);
+      expect(renderedPx, `Back face overflow for ${h}`).toBeLessThanOrEqual(180);
+    }
+
+    // Binder compact (desktop ~220px card -> net 180px) and std (~220px card -> net 172px): zero overflow
+    for (const [scale, availPx] of [
+      ["compact", 180],
+      ["std", 172],
+    ] as const) {
+      for (const h of handles) {
+        const style = getHandleFontStyle(h, scale);
+        const { renderedPx, fontSizePx } = evalStyleWidthPx(style, availPx, h);
+        expect(fontSizePx).toBeGreaterThanOrEqual(11);
+        expect(renderedPx, `${scale} overflow for ${h}`).toBeLessThanOrEqual(availPx);
+      }
     }
   });
 });
