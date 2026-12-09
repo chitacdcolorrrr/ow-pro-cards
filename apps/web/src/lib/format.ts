@@ -1,18 +1,19 @@
-import type {
-  CardEdition,
-  CraftRecipeId,
-  DreamRosterSlotKey,
-  Era,
-  NostalgiaCoachBrief,
-  PersonalImprintTag,
-  Rarity,
-  Region,
-  Role,
-  RosterChemistryReaction,
-  StatKey,
-  SupplyShelfSemanticHint,
-  UltSetFitTag,
-  UrPoolPolicy,
+import {
+  normalizeNationalChemistryCode,
+  type CardEdition,
+  type CraftRecipeId,
+  type DreamRosterSlotKey,
+  type Era,
+  type NostalgiaCoachBrief,
+  type PersonalImprintTag,
+  type Rarity,
+  type Region,
+  type Role,
+  type RosterChemistryReaction,
+  type StatKey,
+  type SupplyShelfSemanticHint,
+  type UltSetFitTag,
+  type UrPoolPolicy,
 } from "@ow-pro-cards/core";
 import { i18n } from "./i18n/index.svelte.js";
 import type {
@@ -199,6 +200,16 @@ export function getRegionLabel(region: Region): string {
 export const REGION_LABELS: Readonly<Record<Region, string>> =
   /* @__PURE__ */ liveMap(getRegionLabel);
 
+/**
+ * Format ISO-3166-1 alpha-2 country/region code for non-compact prose, tooltips & search.
+ * In `zh`, strictly outputs `中国台湾` / `中国香港` / `中国澳门` for TW / HK / MO.
+ */
+export function formatCountryName(countryCode: string): string {
+  const code = countryCode.trim().toUpperCase();
+  const hit = i18n.ready ? i18n.m.domain.countries?.[code] : undefined;
+  return hit ?? code;
+}
+
 export function getEditionLabel(edition: CardEdition): string {
   return i18n.ready ? i18n.m.domain.editions[edition] : edition;
 }
@@ -373,7 +384,9 @@ export function formatRosterReaction(rx: RosterChemistryReaction): {
     return r.dynasty(p.synergyName ?? c.slice(8), p.matchedCount ?? rx.matchedCardIds.length, !!p.fromBond);
   }
   if (c.startsWith("national:")) {
-    return r.national(p.country ?? c.slice(9), p.matchedCount ?? rx.matchedCardIds.length);
+    const normCode = normalizeNationalChemistryCode(p.country ?? c.slice(9));
+    const displayCountry = i18n.locale === "zh" ? formatCountryName(normCode) : normCode;
+    return r.national(displayCountry, p.matchedCount ?? rx.matchedCardIds.length);
   }
   if (c.startsWith("region:") && p.region) return r.region(p.region);
   if (c.startsWith("era_resonance:") && p.era) return r.eraResonance(p.era);

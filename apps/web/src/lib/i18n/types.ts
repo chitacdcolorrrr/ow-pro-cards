@@ -78,6 +78,8 @@ export const TEST_IDS = {
   navHonors: "nav-honors",
 
   // TopBar (TopBar.svelte)
+  topbarLevel: "topbar-level",
+  topbarXpBar: "topbar-xp-bar",
   langSwitchZh: "lang-switch-zh",
   langSwitchEn: "lang-switch-en",
   langSwitchEs: "lang-switch-es",
@@ -341,6 +343,8 @@ export interface UiMessages {
     subRoles: Record<SubRoleKey, { full: string; short: string }>;
     eras: Record<Era, string>;
     regions: Record<Region, string>;
+    /** Optional localized country/region full names for non-compact prose, tooltips & search (zh requires 中国台湾 / 中国香港 / 中国澳门). */
+    countries?: Readonly<Record<string, string>>;
     editions: Record<CardEdition, string>;
     /** `code` MUST be 2 CJK chars (zh) or <=3 Latin chars (en/es) to fit Star-Sea astrolabe & 32px back bars. */
     stats: Record<StatKey, { code: string; name: string; desc: string }>;

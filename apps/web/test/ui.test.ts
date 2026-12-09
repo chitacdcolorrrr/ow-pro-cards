@@ -1,11 +1,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { normalizeNationalChemistryCode } from "@ow-pro-cards/core";
 import { estimateSyne800AdvanceEm, getHandleFontStyle } from "../src/lib/handle-fit.js";
+import zhMessages from "../src/lib/i18n/locales/zh.js";
 import { StorageAdapter } from "../src/lib/storage.js";
 import { TelemetryClient } from "../src/lib/telemetry.js";
 
 const WEB_ROOT = resolve(import.meta.dirname, "..");
+const REPO_ROOT = resolve(WEB_ROOT, "../..");
 
 function walkFiles(dir: string): string[] {
   const out: string[] = [];
@@ -321,6 +324,88 @@ describe("Web frontend hygiene, CSP, visual/audio red lines & privacy invariants
         expect(fontSizePx).toBeGreaterThanOrEqual(11);
         expect(renderedPx, `${scale} overflow for ${h}`).toBeLessThanOrEqual(availPx);
       }
+    }
+  });
+
+  it("renders TopBar level badge with GPU scaleX XP progress bar and accessible xp/xpNeeded readout", () => {
+    const topBar = readFileSync(
+      join(WEB_ROOT, "src/lib/components/TopBar.svelte"),
+      "utf8",
+    );
+    expect(topBar).toContain("TEST_IDS.topbarLevel");
+    expect(topBar).toContain("TEST_IDS.topbarXpBar");
+    expect(topBar).toContain("xpForNextLevel(presented.level)");
+    expect(topBar).toContain("scaleX(${xpRatio})");
+    expect(topBar).toContain("{presented.xp}/{xpNeeded}");
+  });
+
+  it("keeps sealed card back consistent during high-rarity flip (no radial crack SVG or slowroll text swap) while preserving revealed stat back", () => {
+    const reveal = readFileSync(
+      join(WEB_ROOT, "src/lib/components/PackRevealAndLoops.svelte"),
+      "utf8",
+    );
+    expect(reveal).not.toContain("slowroll-card-btn");
+    expect(reveal).not.toContain("M100 140 L30 35");
+    expect(reveal).not.toContain("anim-overload-tremor");
+    expect(reveal).toContain("{@render sealedCardBackInterior(");
+    expect(reveal).toContain("sealed-rarity-${activeFlipBurst.rarity}");
+
+    const showcase = readFileSync(
+      join(WEB_ROOT, "src/lib/components/CardShowcase.svelte"),
+      "utf8",
+    );
+    expect(showcase).toContain("v5-card-back");
+    expect(showcase).toContain("i18n.m.card.sixAxisHeader");
+  });
+
+  it("enforces Chinese territorial compliance: TW/HK/MO prose always prefixed with 中国 and national chemistry unified under CN", () => {
+    // 1. Dictionary & core normalizer guarantees
+    expect(zhMessages.domain.countries?.TW).toBe("中国台湾");
+    expect(zhMessages.domain.countries?.HK).toBe("中国香港");
+    expect(zhMessages.domain.countries?.MO).toBe("中国澳门");
+    expect(zhMessages.domain.countries?.CN).toBe("中国");
+    expect(zhMessages.domain.regions.CN).toBe("CN 中国大陆赛区");
+    expect(zhMessages.domain.packs["region-cn"].name).toBe("CN 中国大陆赛区包");
+    expect(zhMessages.domain.packs["region-apac"].description).toContain("中国台湾");
+    expect(zhMessages.domain.packs["region-apac"].description).toContain("中国香港");
+
+    expect(normalizeNationalChemistryCode("TW")).toBe("CN");
+    expect(normalizeNationalChemistryCode("HK")).toBe("CN");
+    expect(normalizeNationalChemistryCode("MO")).toBe("CN");
+    expect(normalizeNationalChemistryCode("CN")).toBe("CN");
+    expect(normalizeNationalChemistryCode("KR")).toBe("KR");
+
+    // 2. format.ts must guard national:* reactions with normalizeNationalChemistryCode
+    const formatSrc = readFileSync(join(WEB_ROOT, "src/lib/format.ts"), "utf8");
+    expect(formatSrc).toContain("normalizeNationalChemistryCode");
+    expect(formatSrc).toContain("export function formatCountryName(");
+
+    // 3. Zero bare 台湾/臺灣/香港/澳门/澳門 without immediately preceding 中国 across all Chinese UI & data files
+    const bareGeoRe = /(?<!中国)(?:台湾|臺灣|香港|澳门|澳門)/;
+    const filesToScan = [
+      ...walkFiles(join(WEB_ROOT, "src")),
+      join(WEB_ROOT, "index.html"),
+      join(REPO_ROOT, "packages/core/src/packs.ts"),
+      join(REPO_ROOT, "packages/core/src/folios.ts"),
+      join(WEB_ROOT, "public/data/catalog-v1.json"),
+      join(WEB_ROOT, "public/data/folios-v1.json"),
+      join(WEB_ROOT, "public/data/synergies-v1.json"),
+      ...readdirSync(join(REPO_ROOT, "data-src"))
+        .filter((f) => f.endsWith(".mjs"))
+        .map((f) => join(REPO_ROOT, "data-src", f)),
+    ];
+    for (const file of filesToScan) {
+      const raw = readFileSync(file, "utf8");
+      const stripped = file.endsWith(".json")
+        ? raw
+        : raw
+            .replace(/<!--[\s\S]*?-->/g, "")
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/(^|\s)\/\/[^\n]*/g, "$1");
+      expect(
+        stripped,
+        `${file} must prefix 台湾/香港/澳门 with 中国 in Chinese prose`,
+      ).not.toMatch(bareGeoRe);
     }
   });
 });

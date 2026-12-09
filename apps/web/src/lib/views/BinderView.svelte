@@ -28,6 +28,7 @@
     STAT_META,
     clampStrokeForCardBg,
     formatCoachBrief,
+    formatCountryName,
     formatHeroName,
     formatRoleFull,
     formatRosterReaction,
@@ -207,7 +208,8 @@
           })
           .join(" ");
         const teamTerms = `${c.teamName} ${c.teamCode} ${formatTeamName(c.teamCode, c.teamName)} ${teamSearchIndex[c.teamCode] ?? ""}`;
-        const rawHay = `${c.id} ${c.handle} ${c.realName ?? ""} ${teamTerms} ${heroTerms}`.toLowerCase();
+        const countryTerms = `${c.country} ${formatCountryName(c.country)}`;
+        const rawHay = `${c.id} ${c.handle} ${c.realName ?? ""} ${countryTerms} ${teamTerms} ${heroTerms}`.toLowerCase();
         if (!rawHay.includes(searchQuery) && !normalizeSearchText(rawHay).includes(normQuery)) {
           return false;
         }

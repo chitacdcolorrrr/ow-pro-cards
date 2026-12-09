@@ -1744,6 +1744,23 @@ export interface DreamRosterValidation {
   activeReactions: RosterChemistryReaction[];
 }
 
+const CHINA_NATIONAL_CHEMISTRY_CODES: ReadonlySet<string> = new Set([
+  "CN",
+  "TW",
+  "HK",
+  "MO",
+]);
+
+/**
+ * Normalize player ISO country codes for national-team chemistry bucketing.
+ * CN / TW / HK / MO share the unified `"CN"` national bucket so regional codes
+ * never trigger an independent "national team" reaction.
+ */
+export function normalizeNationalChemistryCode(country: string): string {
+  const code = country.trim().toUpperCase();
+  return CHINA_NATIONAL_CHEMISTRY_CODES.has(code) ? "CN" : code;
+}
+
 export function validateDreamRoster(
   roster: Readonly<DreamRosterState>,
   collection: Readonly<Record<string, number>>,
@@ -1879,9 +1896,10 @@ export function validateDreamRoster(
 
     const countryBuckets = new Map<string, PlayerCard[]>();
     for (const c of cards) {
-      const list = countryBuckets.get(c.country);
+      const bucketKey = normalizeNationalChemistryCode(c.country);
+      const list = countryBuckets.get(bucketKey);
       if (list) list.push(c);
-      else countryBuckets.set(c.country, [c]);
+      else countryBuckets.set(bucketKey, [c]);
     }
     let hasNational = false;
     for (const [country, matched] of countryBuckets.entries()) {

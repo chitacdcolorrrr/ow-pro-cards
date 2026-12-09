@@ -13,6 +13,11 @@
   const presented = $derived(appStore.fsm.presented);
   const committed = $derived(appStore.committed);
   const xpNeeded = $derived(xpForNextLevel(presented.level));
+  const xpRatio = $derived(
+    presented.xp <= 0
+      ? 0
+      : Math.max(0.025, Math.min(1, presented.xp / Math.max(1, xpNeeded))),
+  );
   const totalCatalog = $derived(appStore.catalog?.cards.length ?? 336);
   const audioSilent = $derived(
     committed.preferences.audioMuted || committed.preferences.audioVolume <= 0,
@@ -52,15 +57,34 @@
 <!-- Quiet symmetrical top bar: level badge + language switcher + brand lockup + 3 utility controls -->
 <header class="relative z-30 w-full shrink-0">
   <div class="ow-topbar-grid mx-auto max-w-[960px] px-2.5 py-1.5 min-[380px]:px-3 sm:px-5 sm:py-2">
-    <!-- Left: Clean Level Badge + Trilingual Switcher (3-seg pill on sm+, single cycle pill on mobile) -->
+    <!-- Left: Level + XP Progress Pill & Trilingual Switcher (3-seg pill on sm+, single cycle pill on mobile) -->
     <div class="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
       <div
+        data-testid={TEST_IDS.topbarLevel}
         title={i18n.ready
           ? i18n.m.topBar.levelTitle(presented.level, presented.xp, xpNeeded)
-          : `${levelPrefix}${presented.level}`}
-        class="inline-flex h-8 shrink-0 items-center rounded-full border border-[#181B20]/14 bg-[#FFFFFF]/92 px-2 font-mono-num text-[11px] font-bold whitespace-nowrap text-[#181B20] shadow-2xs sm:h-9 sm:px-3"
+          : `${levelPrefix}${presented.level} · ${presented.xp}/${xpNeeded}`}
+        class="inline-flex h-8 shrink-0 flex-col justify-center gap-[3px] rounded-full border border-[#181B20]/14 bg-[#FFFFFF]/92 px-2 font-mono-num text-[11px] leading-none whitespace-nowrap text-[#181B20] shadow-2xs min-[380px]:px-2.5 sm:h-9 sm:min-w-[68px] sm:px-3"
       >
-        <span>{levelPrefix}{presented.level}</span>
+        <div class="flex items-baseline justify-center gap-1.5 min-[860px]:justify-between">
+          <span class="font-bold">{levelPrefix}{presented.level}</span>
+          <span
+            aria-hidden="true"
+            class="hidden font-medium text-[#555C66] min-[860px]:inline"
+          >
+            {presented.xp}/{xpNeeded}
+          </span>
+        </div>
+        <span
+          aria-hidden="true"
+          class="block h-[3px] w-full min-w-[28px] overflow-hidden rounded-full bg-[#181B20]/14 sm:h-[3.5px]"
+        >
+          <span
+            data-testid={TEST_IDS.topbarXpBar}
+            class="scale-bar block h-full w-full rounded-full bg-[#B84400]"
+            style:transform={`scaleX(${xpRatio})`}
+          ></span>
+        </span>
         {#if i18n.ready}
           <span class="sr-only">{i18n.m.topBar.levelSr(presented.xp, xpNeeded)}</span>
         {/if}

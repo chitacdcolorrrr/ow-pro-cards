@@ -12,6 +12,7 @@
     RARITY_META,
     STAT_META,
     formatCatalogSerial,
+    formatCountryName,
     formatHeroName,
     formatImprintLabel,
     formatRoleBadge,
@@ -353,6 +354,7 @@
                 <span
                   class="shrink-0 rounded-[2px] px-1.5 py-[1.5px] font-mono-num text-[11px] font-bold leading-none uppercase"
                   style={`background:${t.cnSolidBg};color:${t.cnSolidInk};`}
+                  title={formatCountryName(card.country)}
                 >
                   {card.country}
                 </span>
@@ -440,7 +442,7 @@
                 class="font-grotesk mt-1.5 truncate text-[11px] font-bold tracking-[0.05em] uppercase"
                 style={`color:${t.subColor};`}
               >
-                {transomText} · {card.country} · {card.teamCode}
+                {transomText} · <span title={formatCountryName(card.country)}>{card.country}</span> · {card.teamCode}
               </div>
             </div>
             <div class="flex shrink-0 flex-col items-end">

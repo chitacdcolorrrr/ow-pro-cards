@@ -17,6 +17,7 @@
   import { EffectController } from "../audio-facade.js";
   import {
     ROLE_LABELS,
+    formatCountryName,
     formatHeroName,
     formatImprintLabel,
     formatSeasonLabel,
@@ -410,10 +411,12 @@
     rarity: Rarity;
     seed: number;
     seqLabel: string;
+    fromSlowRoll: boolean;
   }
   let activeFlipBurst = $state<FlipBurstState | null>(null);
   let prevTrackedKey: string | null = null;
   let prevTrackedRevealed = false;
+  let prevTrackedSlowRoll = false;
   const flipEffects = new EffectController();
 
   $effect(() => {
@@ -421,11 +424,16 @@
     const idx = currentFocusCardIndex;
     const rec = currentRecord;
     const revealed = isCurrentRevealed;
+    const isSlowRolling =
+      fsm.state === "REVEALING" &&
+      idx !== null &&
+      appStore.activeSlowRoll?.cardIndex === idx;
     const active = isSpotlightPhase && batch !== null && idx !== null && rec !== null;
 
     if (!active) {
       prevTrackedKey = null;
       prevTrackedRevealed = false;
+      prevTrackedSlowRoll = false;
       activeFlipBurst = null;
       flipEffects.reset();
       return;
@@ -440,6 +448,7 @@
           rarity: rec.card.rarity,
           seed: idx * 7 + 11,
           seqLabel,
+          fromSlowRoll: prevTrackedSlowRoll,
         };
         flipEffects.reset();
         flipEffects.schedule(() => {
@@ -454,6 +463,7 @@
 
     prevTrackedKey = key;
     prevTrackedRevealed = revealed;
+    prevTrackedSlowRoll = isSlowRolling;
   });
 
   function onSealedPointerMove(e: PointerEvent): void {
@@ -968,7 +978,7 @@
           >
             <div class="flex items-center justify-between gap-1">
               <span class="truncate text-sm font-extrabold">{opt.handle}</span>
-              <span class="shrink-0 font-mono-num text-[11px] font-semibold text-[#555C66]">{opt.country}</span>
+              <span class="shrink-0 font-mono-num text-[11px] font-semibold text-[#555C66]" title={formatCountryName(opt.country)}>{opt.country}</span>
             </div>
             <span class="font-mono-num text-[11px] text-[#474D57]">
               {opt.era} · {ROLE_LABELS[opt.primaryRole]}
@@ -1564,7 +1574,9 @@
 
               <!-- Ghost unflipped card back completing 0deg -> 90deg flip-out (1:1 shared snippet parity!) -->
               <div
-                class={`flip-ghost-back sealed-rarity-${displayGlowRarity}`}
+                class={`flip-ghost-back sealed-rarity-${activeFlipBurst.rarity} ${
+                  activeFlipBurst.fromSlowRoll ? "flip-ghost-from-hold" : ""
+                }`}
                 data-flip-ghost="true"
                 aria-hidden="true"
               >
@@ -1608,86 +1620,17 @@
                 />
               </div>
             {/key}
-          {:else if slowRoll}
-            <!-- M10 Slow-Roll / M11 Honest 18% Overload Fracture on Single Spotlight Card -->
-            {@const showPurpleMask = slowRoll.isOverload && !slowRoll.overloadCracked}
-            {@const slowRollGlowRarity = showPurpleMask ? "SR" : currentRecord.card.rarity}
-            <div
-              class={`sealed-card-shell sealed-rarity-${slowRollGlowRarity} w-full`}
-              data-card-rarity={slowRollGlowRarity}
-              data-rarity-glow="always-visible"
-            >
-              <div class="sealed-outer-aura" aria-hidden="true"></div>
-              <div class="sealed-rim-border" aria-hidden="true"></div>
-              <button
-                type="button"
-                onclick={() => appStore.completeActiveSlowRollImmediately()}
-                class={`hit-target slowroll-card-btn relative z-10 flex aspect-[2/3] w-full flex-col justify-between overflow-hidden rounded-[18px] p-6 text-left ${
-                  showPurpleMask ? "anim-overload-tremor" : ""
-                }`}
-              >
-                {#if slowRoll.stage === 3}
-                  <span class="anim-foil-blade" aria-hidden="true"></span>
-                {/if}
-
-                {#if slowRoll.isOverload && slowRoll.overloadCracked}
-                  <svg
-                    viewBox="0 0 200 280"
-                    class="pointer-events-none absolute inset-0 h-full w-full opacity-90"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M100 140 L30 35 M100 140 L175 50 M100 140 L190 160 M100 140 L145 265 M100 140 L20 225 M100 140 L15 110"
-                      stroke={currentRecord.card.rarity === "UR" ? "#22D3EE" : "#F59E0B"}
-                      stroke-width="2.6"
-                      fill="none"
-                    />
-                  </svg>
-                {/if}
-
-                <div class="relative z-10 flex items-center justify-between font-mono-num text-xs">
-                  <span class="rounded-full bg-white/14 px-2.5 py-0.5 font-bold text-[#F5F2EB]">
-                    {showPurpleMask
-                      ? i18n.m.reveal.overloadMaskLabel
-                      : slowRoll.isOverload
-                        ? i18n.m.reveal.overloadSurgeLabel
-                        : `${slowRoll.stage} / 3`}
-                  </span>
-                </div>
-
-                <div class="relative z-10 my-auto flex flex-col items-center gap-2 text-center">
-                  <p class="font-mono-num text-xs font-bold tracking-[0.2em] text-[#F06A00]">
-                    {currentRecord.card.era} · {currentRecord.card.region}
-                  </p>
-                  {#if slowRoll.stage >= 2}
-                    <p class="font-display text-[36px] font-extrabold leading-none text-[#FFFFFF]">
-                      {currentRecord.card.teamCode}
-                    </p>
-                    <p class="text-sm font-semibold text-[#CBD5E1]">
-                      {currentRecord.card.signatureHeroes
-                        .slice(0, 2)
-                        .map((h) => formatHeroName(h))
-                        .join(" / ")}
-                    </p>
-                  {:else}
-                    <p class="font-display text-[30px] font-extrabold text-[#FFFFFF]">
-                      {formatSubRole(currentRecord.card.subRole)}
-                    </p>
-                  {/if}
-                </div>
-
-                <p class="relative z-10 text-center font-mono-num text-xs text-[#CBD5E1]">
-                  {formatTeamName(currentRecord.card.teamCode, currentRecord.card.teamName)}
-                </p>
-              </button>
-            </div>
           {:else}
-            <!-- Unflipped Sealed Card: Always-Visible Breathing Rarity Glow + Corner Aura + 3D Tilt + Glossy Sheen -->
+            <!-- Unflipped Sealed Card: stays 1:1 identical throughout anticipation & 0->90deg flip (zero fracture/text swap) -->
+            {@const sealedGlowRarity =
+              slowRoll && slowRoll.isOverload && slowRoll.overloadCracked
+                ? currentRecord.card.rarity
+                : displayGlowRarity}
             {#key cardKey}
               <div
                 role="presentation"
                 class={`sealed-card-scene anim-sealed-arrive w-full ${
-                  sealedTilting ? "is-tilting" : ""
+                  sealedTilting && !slowRoll ? "is-tilting" : ""
                 }`}
                 style={`--px:${sealedPx};--py:${sealedPy};--nx:${sealedNx.toFixed(3)};--ny:${sealedNy.toFixed(3)};`}
                 onpointermove={onSealedPointerMove}
@@ -1701,11 +1644,13 @@
                 }}
               >
                 <div
-                  class={`sealed-card-shell sealed-rarity-${displayGlowRarity} w-full`}
-                  data-card-rarity={displayGlowRarity}
+                  class={`sealed-card-shell sealed-rarity-${sealedGlowRarity} w-full ${
+                    slowRoll ? "is-slowroll-hold" : ""
+                  }`}
+                  data-card-rarity={sealedGlowRarity}
                   data-rarity-glow="always-visible"
-                  data-tilting={sealedTilting ? "true" : "false"}
-                  style={sealedTilting
+                  data-tilting={sealedTilting && !slowRoll ? "true" : "false"}
+                  style={sealedTilting && !slowRoll
                     ? `transform:rotateY(${(sealedNx * 11).toFixed(2)}deg) rotateX(${(-sealedNy * 11).toFixed(2)}deg) scale3d(1.018, 1.018, 1.018);`
                     : undefined}
                 >
@@ -1719,10 +1664,14 @@
                     onclick={() => {
                       clearCardBackHover();
                       resetSealedTilt();
-                      appStore.flipFocusCard(currentFocusCardIndex, true);
+                      if (slowRoll) {
+                        appStore.completeActiveSlowRollImmediately();
+                      } else {
+                        appStore.flipFocusCard(currentFocusCardIndex, true);
+                      }
                     }}
-                    onpointerenter={() => startCardBackHover(cardKey, displayGlowRarity)}
-                    onfocus={() => startCardBackHover(cardKey, displayGlowRarity)}
+                    onpointerenter={() => startCardBackHover(cardKey, sealedGlowRarity)}
+                    onfocus={() => startCardBackHover(cardKey, sealedGlowRarity)}
                     onblur={clearCardBackHover}
                     aria-label={`${[
                       i18n.m.reveal.sealedArchiveHeader,
@@ -1731,7 +1680,11 @@
                       seqLabel,
                     ]
                       .filter(Boolean)
-                      .join(" ")} — ${i18n.m.reveal.sealedCardAria(viewPos + 1)}`}
+                      .join(" ")} — ${
+                      slowRoll
+                        ? i18n.m.reveal.revealNow
+                        : i18n.m.reveal.sealedCardAria(viewPos + 1)
+                    }`}
                     data-shimmer-active={shimmerActiveKey === cardKey ? "true" : "false"}
                     class="hit-target sealed-card-btn relative z-10 flex aspect-[2/3] w-full flex-col items-center justify-between overflow-hidden rounded-[18px] p-5 text-center"
                   >
@@ -1739,7 +1692,7 @@
                       currentFocusCardIndex * 7 + 11,
                       `rb-${currentFocusCardIndex}`,
                       seqLabel,
-                      true,
+                      !slowRoll,
                     )}
                   </button>
                 </div>
@@ -2448,13 +2401,19 @@
    * 4. UNFLIPPED SEALED CARD: ALWAYS-VISIBLE RARITY GLOW + 3D TILT + SHEEN
    * ========================================================================= */
   .sealed-card-scene {
-    perspective: 1000px;
+    perspective: 1050px;
   }
 
   .sealed-card-shell {
     position: relative;
     border-radius: 20px;
     transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .sealed-card-shell.is-slowroll-hold {
+    transform: rotateY(22deg) scale3d(1.02, 1.02, 1.02);
+    transition: transform 620ms cubic-bezier(0.22, 0.85, 0.32, 1);
+    will-change: transform;
   }
 
   .sealed-card-scene.is-tilting .sealed-card-shell {
@@ -2553,8 +2512,7 @@
     box-shadow: var(--sealed-glow-shadow);
   }
 
-  .sealed-card-btn,
-  .slowroll-card-btn {
+  .sealed-card-btn {
     background: linear-gradient(156deg, #252B37 0%, #151922 52%, #0B0E14 100%);
     color: #F5F2EB;
     cursor: pointer;
@@ -2689,6 +2647,10 @@
     animation: card-flip-out 185ms cubic-bezier(0.4, 0, 0.85, 0.5) forwards;
   }
 
+  .flip-ghost-back.flip-ghost-from-hold {
+    animation-name: card-flip-out-from-hold;
+  }
+
   .sealed-card-face-inner {
     position: relative;
     z-index: 4;
@@ -2705,6 +2667,21 @@
     0% {
       opacity: 1;
       transform: perspective(1050px) rotateY(0deg) scale(1);
+    }
+    92% {
+      opacity: 1;
+      transform: perspective(1050px) rotateY(88deg) scale(1.045);
+    }
+    100% {
+      opacity: 0;
+      transform: perspective(1050px) rotateY(90deg) scale(1.05);
+    }
+  }
+
+  @keyframes card-flip-out-from-hold {
+    0% {
+      opacity: 1;
+      transform: perspective(1050px) rotateY(22deg) scale(1.02);
     }
     92% {
       opacity: 1;

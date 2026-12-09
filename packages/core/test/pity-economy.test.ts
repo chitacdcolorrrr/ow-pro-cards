@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ACTIVE_CDR_BLITZ_GOLD_MS,
@@ -17,6 +19,7 @@ import {
   applyActiveSupplyCdr,
   applyScoutingBlitzReward,
   applyXpAndLevelUp,
+  buildCatalogIndex,
   buildRedactedScoutNote,
   claimRestedHarvestPack,
   claimUltDraftChoice,
@@ -27,6 +30,7 @@ import {
   createInitialPityState,
   createInitialState,
   createMulberry32,
+  decodeColumnarCatalog,
   evaluateMicroFolio,
   evaluateTrophies,
   executeCraftRecipe,
@@ -56,6 +60,7 @@ import {
   getPackCardPool,
   groupPoolByRarity,
   DEFAULT_PACK_DEFINITIONS,
+  type ColumnarCatalogV1,
   type CommittedState,
   type DreamRosterState,
   type MicroFolio,
@@ -680,5 +685,66 @@ describe("D2-A dual-layer Supply, D3-A 3-clue Blitz, F4 persistent Ult & D5-A Fo
       catalog,
     );
     expect(emptyBrief.params?.isEmpty).toBe(true);
+  });
+
+  it("buckets CN/TW/HK/MO under unified national:CN chemistry and never emits national:TW/HK/MO", () => {
+    const rawCatalog = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, "../../../apps/web/public/data/catalog-v1.json"),
+        "utf8",
+      ),
+    ) as ColumnarCatalogV1;
+    const decodedReal = decodeColumnarCatalog(rawCatalog);
+    const realCatalog = buildCatalogIndex(decodedReal.cards, decodedReal.synergies);
+
+    // Real catalog 6v6 scenario: 4 TW cards (KMoMo, ATing, Baconjack, Zonda)
+    const tw4Roster: DreamRosterState = {
+      format: "6v6",
+      rosterName: "TW4 Compliance Check",
+      slots: {
+        T1: "kmomo@career-apex",
+        T2: "ating@career-owl",
+        D1: "baconjack@career-apex",
+        D2: "zonda@career-apex",
+        S1: null,
+        S2: null,
+      },
+    };
+    const tw4Val = validateDreamRoster(
+      tw4Roster,
+      {
+        "kmomo@career-apex": 1,
+        "ating@career-owl": 1,
+        "baconjack@career-apex": 1,
+        "zonda@career-apex": 1,
+      },
+      realCatalog,
+    );
+    expect(tw4Val.valid).toBe(true);
+    const tw4Codes = tw4Val.activeReactions.map((r) => r.code);
+    expect(tw4Codes).toContain("national:CN");
+    expect(tw4Codes).not.toContain("national:TW");
+    expect(tw4Codes).not.toContain("national:HK");
+    expect(tw4Codes).not.toContain("national:MO");
+
+    // Mixed CN + TW + HK + MO (4 cards total) must also unify into national:CN
+    const baseCards = realCatalog.cards.slice(0, 4);
+    const syntheticCatalog = buildCatalogIndex([
+      { ...baseCards[0]!, id: "cn-t1", playerId: "p-cn", country: "CN", primaryRole: "TANK", eligibleRoles: ["TANK"] },
+      { ...baseCards[1]!, id: "tw-d1", playerId: "p-tw", country: "TW", primaryRole: "DAMAGE", eligibleRoles: ["DAMAGE"] },
+      { ...baseCards[2]!, id: "hk-d2", playerId: "p-hk", country: "HK", primaryRole: "DAMAGE", eligibleRoles: ["DAMAGE"] },
+      { ...baseCards[3]!, id: "mo-s1", playerId: "p-mo", country: "MO", primaryRole: "SUPPORT", eligibleRoles: ["SUPPORT"] },
+    ]);
+    const mixedVal = validateDreamRoster(
+      {
+        format: "5v5",
+        rosterName: "Greater China Mix",
+        slots: { T1: "cn-t1", T2: null, D1: "tw-d1", D2: "hk-d2", S1: "mo-s1", S2: null },
+      },
+      { "cn-t1": 1, "tw-d1": 1, "hk-d2": 1, "mo-s1": 1 },
+      syntheticCatalog,
+    );
+    expect(mixedVal.activeReactions.map((r) => r.code)).toContain("national:CN");
+    expect(mixedVal.activeReactions.some((r) => /^national:(TW|HK|MO)$/.test(r.code))).toBe(false);
   });
 });

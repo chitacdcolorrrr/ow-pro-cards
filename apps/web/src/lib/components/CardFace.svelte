@@ -10,6 +10,7 @@
     EDITION_LABELS,
     RARITY_META,
     formatCatalogSerial,
+    formatCountryName,
     formatImprintLabel,
     formatRoleBadge,
     formatSeasonLabel,
@@ -236,6 +237,7 @@
           <span
             class="shrink-0 rounded-[2px] px-1 py-[1px] font-mono-num text-[11px] font-bold leading-none uppercase"
             style={`background:${t.cnSolidBg};color:${t.cnSolidInk};`}
+            title={formatCountryName(card.country)}
           >
             {card.country}
           </span>
