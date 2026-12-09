@@ -110,16 +110,21 @@ describe("Web frontend hygiene, CSP, visual/audio red lines & privacy invariants
     expect(missing, `Buttons missing .hit-target:\n${missing.join("\n")}`).toEqual([]);
   });
 
-  it("keeps all portfolio return links to tnyh0330.com same-tab (no target=_blank)", () => {
-    const files = walkFiles(join(WEB_ROOT, "src"));
+  it("has zero links or redirects back to the apex main site (tnyh0330.com)", () => {
+    const files = [
+      join(WEB_ROOT, "index.html"),
+      join(WEB_ROOT, "public/robots.txt"),
+      join(WEB_ROOT, "public/og-card.svg"),
+      ...walkFiles(join(WEB_ROOT, "src")),
+    ];
     for (const file of files) {
       const text = readFileSync(file, "utf8");
-      const anchorMatches = text.match(/<a\b[^>]*tnyh0330\.com[^>]*>/g) ?? [];
-      for (const tag of anchorMatches) {
-        expect(tag, `${file} return link must open in same tab`).not.toMatch(
-          /target\s*=\s*["']_blank["']/i,
-        );
-      }
+      expect(text, `${file} must not link to apex tnyh0330.com`).not.toMatch(
+        /https?:\/\/tnyh0330\.com(?![a-z0-9-])/i,
+      );
+      expect(text, `${file} must not contain anchor pointing to tnyh0330.com`).not.toMatch(
+        /<a\b[^>]*tnyh0330\.com[^>]*>/i,
+      );
     }
   });
 

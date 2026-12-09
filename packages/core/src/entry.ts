@@ -1,15 +1,4 @@
-import type { EntryContext, ReturnTarget } from "./types.js";
-
-export const RETURN_TARGETS = {
-  work: {
-    href: "https://tnyh0330.com/projects/ow-cards/",
-    label: "work",
-  },
-  lab: {
-    href: "https://tnyh0330.com/lab",
-    label: "lab",
-  },
-} as const satisfies Record<string, ReturnTarget>;
+import type { EntryContext } from "./types.js";
 
 interface QueryPair {
   rawKey: string;
@@ -65,10 +54,9 @@ function serializeQueryPairs(pairs: readonly QueryPair[]): string {
 }
 
 /**
- * Pure zero-DOM entry parameter parser enforcing DOMAIN_INTEGRATION_PLAN.md §4.3:
- * - Whitelists `?from=work|lab` to fixed portfolio return URLs (never interpolates raw input).
+ * Pure zero-DOM entry parameter parser:
+ * - Strips `?from=` and `?preview=` from the address bar so shared URLs stay clean and never pollute ITT samples.
  * - Parses `?preview=reviewer` -> sets `isReviewerPreview`, `labOverride`, `telemetryDryRun` to true.
- * - Returns a clean relative URL with `from` and `preview` stripped so shared URLs never pollute ITT samples.
  */
 export function consumeEntryParams(
   search: string,
@@ -77,14 +65,12 @@ export function consumeEntryParams(
 ): EntryContext {
   const pairs = parseQueryPairs(search);
 
-  let rawFrom: string | null = null;
   let rawPreview: string | null = null;
   let hadStrippedParams = false;
   const kept: QueryPair[] = [];
 
   for (const pair of pairs) {
     if (pair.key === "from") {
-      if (rawFrom === null) rawFrom = pair.value;
       hadStrippedParams = true;
       continue;
     }
@@ -96,10 +82,6 @@ export function consumeEntryParams(
     kept.push(pair);
   }
 
-  // Strict whitelist mapping — rejects arbitrary URLs, javascript:, open redirects, etc.
-  const returnTarget: ReturnTarget =
-    rawFrom === "lab" ? RETURN_TARGETS.lab : RETURN_TARGETS.work;
-
   const isReviewerPreview = rawPreview === "reviewer";
   const normalizedPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
   const normalizedHash = hash && !hash.startsWith("#") ? `#${hash}` : hash;
@@ -107,7 +89,6 @@ export function consumeEntryParams(
   const cleanUrl = `${normalizedPath}${cleanSearch}${normalizedHash}`;
 
   return {
-    returnTarget,
     isReviewerPreview,
     labOverride: isReviewerPreview,
     telemetryDryRun: isReviewerPreview,

@@ -95,6 +95,7 @@
 
   --header-h: 56px;
   --bottom-nav-h: 64px;
+  --bottom-nav-clearance: 84px;
 
   --font-display: "Barlow Condensed", "Barlow Condensed Fallback", "DIN Condensed", "Arial Narrow", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -476,7 +477,7 @@ body {
 }
 
 /* ==========================================================================
- * Physical Booster Pack: Crimped Foil Teeth, Matte Metallic Sheen & 3D Flip
+ * Physical Booster Pack: Plastic Metallic Foil, 2.2x Specular Slip & 3D Tilt
  * ========================================================================== */
 
 .foil-pack-surface {
@@ -488,24 +489,289 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-/* Physical sawtooth foil crimps at top & bottom of booster pack */
+/* Redesigned multi-layer anodized plastic metallic foil substrate (zero mix-blend- / zero feTurbulence) */
+.pack-foil-surface {
+  position: relative;
+  isolation: isolate;
+  color: #F5F2EB;
+  background-color: #13171F;
+  background-image:
+    linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.15) 0%,
+      rgba(255, 255, 255, 0.04) 4%,
+      rgba(0, 0, 0, 0.28) 10%,
+      transparent 22%,
+      rgba(255, 255, 255, 0.07) 48%,
+      transparent 76%,
+      rgba(0, 0, 0, 0.28) 90%,
+      rgba(255, 255, 255, 0.05) 96%,
+      rgba(255, 255, 255, 0.16) 100%
+    ),
+    radial-gradient(
+      ellipse 88% 58% at 78% 18%,
+      var(--pack-foil-tint, rgba(240, 106, 0, 0.14)),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 78% 48% at 24% 86%,
+      var(--pack-foil-tint, rgba(240, 106, 0, 0.1)),
+      transparent 60%
+    ),
+    linear-gradient(154deg, #343C4A 0%, #1D232E 38%, #13171F 70%, #0B0E14 100%);
+  box-shadow:
+    0 22px 44px rgba(15, 19, 28, 0.32),
+    0 4px 12px rgba(15, 19, 28, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset -1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+.pack-foil-micro-brush {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.022) 0px,
+    rgba(255, 255, 255, 0.022) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.pack-foil-top-part,
+.pack-foil-body-part {
+  container-type: inline-size;
+}
+
+.pack-foil-hero-body {
+  aspect-ratio: 260 / 332;
+}
+
+/* Anodized tear header band above dotted perforation line (true transparent carved V-notches) */
+.pack-foil-tear-band {
+  isolation: isolate;
+  height: clamp(26px, 13.5cqw, 38px);
+  background-color: #151922;
+  background-image:
+    linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(0, 0, 0, 0.24) 9%,
+      rgba(255, 255, 255, 0.06) 50%,
+      rgba(0, 0, 0, 0.24) 91%,
+      rgba(255, 255, 255, 0.14) 100%
+    ),
+    linear-gradient(180deg, #272E3B 0%, #161B24 58%, #0E1219 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 1px 0 0 rgba(255, 255, 255, 0.1),
+    inset -1px 0 0 rgba(255, 255, 255, 0.08);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 7px),
+    calc(100% - 5px) 100%,
+    5px 100%,
+    0 calc(100% - 7px)
+  );
+}
+
+.pack-tear-perforation {
+  height: 2px;
+  border-bottom: 1.5px dashed rgba(248, 250, 252, 0.62);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+
+/* 2.2x Specular-Slip plastic metallic gloss layers (100% GPU transform + opacity, zero mix-blend-) */
+.pack-foil-sweep {
+  pointer-events: none;
+  position: absolute;
+  inset: -55%;
+  z-index: 6;
+  opacity: var(--sheen-op, 0.56);
+  background: linear-gradient(
+    118deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.07) 36%,
+    rgba(255, 255, 255, 0.26) 44%,
+    rgba(241, 245, 249, 0.1) 48%,
+    transparent 54%,
+    rgba(255, 255, 255, 0.14) 60%,
+    transparent 70%
+  );
+  transform: translate3d(calc(var(--nx, 0) * -26%), calc(var(--ny, 0) * -22%), 0);
+  transition: opacity 220ms ease;
+}
+
+.pack-foil-hotspot {
+  pointer-events: none;
+  position: absolute;
+  inset: -35%;
+  z-index: 7;
+  opacity: var(--hotspot-op, 0);
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(248, 250, 252, 0.11) 24%,
+    transparent 56%
+  );
+  transform: translate3d(calc(var(--nx, 0) * 34%), calc(var(--ny, 0) * 34%), 0);
+  transition: opacity 220ms ease;
+}
+
+.pack-foil-top-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: -40%;
+  z-index: 2;
+  opacity: var(--sheen-op, 0.52);
+  background: linear-gradient(
+    114deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.22) 48%,
+    transparent 64%
+  );
+  transform: translate3d(calc(var(--nx, 0) * -22%), 0, 0);
+  transition: opacity 220ms ease;
+}
+
+.pack-mini-sheen {
+  background: linear-gradient(
+    120deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.18) 44%,
+    rgba(255, 255, 255, 0.04) 52%,
+    transparent 66%
+  );
+}
+
+.pack-foil-spine {
+  width: clamp(10px, 4.4cqw, 13px);
+  opacity: 0.92;
+}
+
+.pack-stamp-frame {
+  background: linear-gradient(
+    180deg,
+    rgba(11, 14, 20, 0.42) 0%,
+    rgba(11, 14, 20, 0.62) 100%
+  );
+}
+
+.pack-lug {
+  pointer-events: none;
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-color: rgba(248, 250, 252, 0.78);
+  border-style: solid;
+  border-width: 0;
+}
+
+.pack-lug-tl {
+  top: 0;
+  left: 0;
+  border-top-width: 1.5px;
+  border-left-width: 1.5px;
+}
+
+.pack-lug-tr {
+  top: 0;
+  right: 0;
+  border-top-width: 1.5px;
+  border-right-width: 1.5px;
+}
+
+.pack-lug-bl {
+  bottom: 0;
+  left: 0;
+  border-bottom-width: 1.5px;
+  border-left-width: 1.5px;
+}
+
+.pack-lug-br {
+  right: 0;
+  bottom: 0;
+  border-right-width: 1.5px;
+  border-bottom-width: 1.5px;
+}
+
+.pack-hero-title {
+  font-size: clamp(22px, 14.5cqw, 40px);
+  color: #FFFFFF;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 60%, #CBD5E1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.pack-hero-subtitle {
+  font-size: clamp(11px, 4.9cqw, 14px);
+}
+
+.pack-rarity-footer {
+  padding-bottom: clamp(28px, 12.5cqw, 34px);
+}
+
+/* Compact hero pack (<240px wide, e.g. short 620px/520px desktop windows): keep top & bottom bands 100% collision-free */
+@container (max-width: 240px) {
+  .pack-brand-zh {
+    display: none;
+  }
+
+  .pack-brand-mark {
+    letter-spacing: 0.08em;
+  }
+
+  .pack-cards-pill {
+    padding-left: 0.375rem;
+    padding-right: 0.375rem;
+  }
+
+  .pack-tear-code,
+  .pack-tear-label {
+    letter-spacing: 0.08em;
+  }
+
+  .pack-rarity-row {
+    column-gap: 0.375rem;
+  }
+
+  .pack-stock-pill {
+    padding: 0.125rem 0.5625rem;
+    font-size: 11px;
+  }
+}
+
+.pack-ur-pip {
+  background: linear-gradient(135deg, #67E8F9 0%, #FDE68A 50%, #F0ABFC 100%);
+}
+
+/* Physical sawtooth embossed metallic foil crimps at top & bottom of booster pack */
 .pack-crimp-top,
 .pack-crimp-bottom {
   position: relative;
-  height: 11px;
+  height: clamp(7px, 3.6cqw, 11px);
   width: 100%;
   background:
     repeating-linear-gradient(
       90deg,
-      rgba(255, 255, 255, 0.14) 0px,
-      rgba(255, 255, 255, 0.14) 2px,
-      rgba(0, 0, 0, 0.35) 2px,
-      rgba(0, 0, 0, 0.35) 5px
+      rgba(255, 255, 255, 0.22) 0px,
+      rgba(255, 255, 255, 0.22) 1.5px,
+      rgba(0, 0, 0, 0.44) 1.5px,
+      rgba(0, 0, 0, 0.44) 3.5px,
+      rgba(255, 255, 255, 0.07) 3.5px,
+      rgba(255, 255, 255, 0.07) 5px
     ),
-    #14171D;
+    linear-gradient(90deg, #252B36 0%, #3E4756 26%, #1B2029 52%, #3A4352 78%, #1E232D 100%);
 }
 
 .pack-crimp-top {
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.24);
   clip-path: polygon(
     0% 100%, 0% 32%, 3.3% 0%, 6.6% 32%, 10% 0%, 13.3% 32%, 16.6% 0%, 20% 32%,
     23.3% 0%, 26.6% 32%, 30% 0%, 33.3% 32%, 36.6% 0%, 40% 32%, 43.3% 0%,
@@ -516,6 +782,7 @@ body {
 }
 
 .pack-crimp-bottom {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
   clip-path: polygon(
     0% 0%, 100% 0%, 100% 68%, 96.6% 100%, 93.3% 68%, 90% 100%, 86.6% 68%,
     83.3% 100%, 80% 68%, 76.6% 100%, 73.3% 68%, 70% 100%, 66.6% 68%,
@@ -527,11 +794,37 @@ body {
 }
 
 .pack-crimp-mini {
-  height: 5px;
+  height: 4px;
 }
 
+.pack-crimp-shelf {
+  height: 6px;
+}
+
+.pack-mini-shell {
+  width: var(--dock-pack-w, 48px);
+}
+
+.pack-mini-body {
+  height: var(--dock-pack-h, 60px);
+}
+
+/* 3D pointer tilt rig + flip inner */
+.pack-tilt-scene,
 .pack-flip-scene {
-  perspective: 1200px;
+  perspective: 1050px;
+}
+
+.pack-tilt-rig {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pack-tilt-scene.is-tilting .pack-tilt-rig {
+  transition: none;
+  will-change: transform;
 }
 
 .pack-flip-inner {
@@ -553,6 +846,86 @@ body {
   position: absolute;
   inset: 0;
   transform: rotateY(180deg);
+}
+
+.pack-tear-strip-trigger {
+  position: relative;
+}
+
+.pack-drag-peel-flap {
+  will-change: transform;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.36));
+}
+
+.pack-drag-peel-edge {
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.25) 0%,
+    rgba(255, 255, 255, 0.72) 82%,
+    rgba(255, 255, 255, 0.96) 100%
+  );
+}
+
+/* Pre-commit progressive incandescent light peek along the torn dotted seam (neutral white-hot, zero rarity spoiler) */
+.pack-drag-slit-wrap {
+  position: absolute;
+  right: 4px;
+  bottom: -1px;
+  left: 4px;
+  z-index: 25;
+  height: 2px;
+  overflow: visible;
+}
+
+.pack-drag-slit-halo {
+  position: absolute;
+  top: -7px;
+  right: 0;
+  left: 0;
+  height: 16px;
+  transform-origin: left center;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(255, 251, 235, 0.28) 38%,
+    rgba(255, 255, 255, 0.78) 50%,
+    rgba(255, 251, 235, 0.28) 62%,
+    transparent 100%
+  );
+}
+
+.pack-drag-slit-core {
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  height: 2.5px;
+  border-radius: 9999px;
+  transform-origin: left center;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    #FFFFFF 75%,
+    #FFFFFF 100%
+  );
+}
+
+.pack-drag-slit-spark {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  background:
+    radial-gradient(circle, #FFFFFF 0%, rgba(255, 251, 235, 0.85) 22%, rgba(255, 255, 255, 0.22) 48%, transparent 72%),
+    linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.95) 50%, transparent 100%) center / 100% 1.5px no-repeat,
+    linear-gradient(180deg, transparent 15%, rgba(255, 255, 255, 0.88) 50%, transparent 85%) center / 1.5px 78% no-repeat;
 }
 
 /* ==========================================================================
@@ -613,23 +986,82 @@ body {
   }
 }
 
-/* Centered single-column tabletop stage (Apex Cards / 100B Cards discipline) */
+/* Full-viewport percentage-scaled tabletop stage (100% fit inside 100dvh at ANY height!) */
 .pack-table-stage {
   display: flex;
+  flex: 1 1 0;
+  min-height: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.15rem;
+  gap: clamp(8px, 1.8dvh, 20px);
   width: 100%;
-  min-height: calc(100dvh - var(--header-h) - var(--bottom-nav-h) - 28px);
-  padding: 0.75rem 1rem 1.25rem;
+  overflow: hidden;
+  padding:
+    clamp(4px, 1.2dvh, 14px)
+    1rem
+    calc(var(--bottom-nav-clearance, 84px) + env(safe-area-inset-bottom, 0px));
 }
 
-/* Landscape compact phones (e.g. 844x390): switch cleanly to side-by-side pack + dock */
+.pack-table-stage.is-milestone-flow {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.pack-hero-slot {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: clamp(210px, 56dvh, 468px);
+  width: 100%;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pack-table-stage.is-milestone-flow .pack-hero-slot {
+  flex: 0 0 auto;
+  height: clamp(240px, 44dvh, 400px);
+}
+
+/* Fluid proportional hero foil pack frame (always preserves exact 67:100 aspect ratio) */
+.pack-hero-shell {
+  position: relative;
+  --hero-h: min(94cqh, 448px, calc(min(74vw, 300px) / 0.67));
+  height: clamp(160px, var(--hero-h), 448px);
+  width: calc(clamp(160px, var(--hero-h), 448px) * 0.67);
+  container-type: inline-size;
+}
+
+/* Reusable reveal-stage hero pack frame matching tabletop proportions 1:1 */
+.pack-reveal-hero-frame {
+  position: relative;
+  --reveal-hero-h: min(50dvh, 432px, calc(min(74vw, 290px) / 0.67));
+  height: clamp(200px, var(--reveal-hero-h), 432px);
+  width: calc(clamp(200px, var(--reveal-hero-h), 432px) * 0.67);
+  container-type: inline-size;
+}
+
+.pack-controls-stack {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 1.4dvh, 14px);
+  max-width: 100%;
+}
+
+.pack-tray-dock {
+  --dock-pack-h: clamp(40px, 7.6dvh, 62px);
+  --dock-pack-w: calc(var(--dock-pack-h) * 0.8);
+}
+
+/* Landscape compact phones (e.g. 844x390): switch cleanly to side-by-side pack + controls */
 @media (max-height: 500px) and (min-width: 560px) {
   :root {
     --header-h: 44px;
     --bottom-nav-h: 52px;
+    --bottom-nav-clearance: 66px;
   }
 
   .pack-table-stage {
@@ -637,17 +1069,29 @@ body {
     flex-wrap: nowrap;
     align-items: center;
     justify-content: center;
-    gap: 1.5rem;
-    min-height: calc(100dvh - var(--header-h) - var(--bottom-nav-h) - 16px);
-    padding: 0.25rem 1rem 3.5rem;
+    gap: clamp(1rem, 3vw, 2.25rem);
+    padding:
+      0.25rem
+      1rem
+      calc(var(--bottom-nav-clearance) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pack-hero-slot {
+    flex: 0 1 auto;
+    height: 100%;
+    max-height: none;
+    width: clamp(150px, 34vw, 224px);
   }
 
   .pack-hero-shell {
-    width: 174px !important;
+    --hero-h: min(92cqh, 290px, calc(94cqw / 0.67));
+    height: clamp(150px, var(--hero-h), 290px);
+    width: calc(clamp(150px, var(--hero-h), 290px) * 0.67);
   }
 
-  .pack-hero-body {
-    min-height: 214px !important;
+  .pack-tray-dock {
+    --dock-pack-h: 42px;
+    --dock-pack-w: 34px;
   }
 }
 
@@ -1013,10 +1457,15 @@ body {
   .card-holo-stage,
   .card-holo-glare,
   .pack-foil-card.is-pressing,
-  .pack-flip-inner {
+  .pack-tilt-rig,
+  .pack-foil-sweep,
+  .pack-foil-hotspot,
+  .pack-foil-top-sheen,
+  .pack-drag-peel-flap {
     transform: none !important;
   }
 
+  .pack-flip-inner,
   .v5-card-3d {
     transition: none !important;
   }
@@ -1037,7 +1486,12 @@ body {
   animation: none !important;
 }
 
-[data-reduced-motion="true"] .card-holo-stage {
+[data-reduced-motion="true"] .card-holo-stage,
+[data-reduced-motion="true"] .pack-tilt-rig,
+[data-reduced-motion="true"] .pack-foil-sweep,
+[data-reduced-motion="true"] .pack-foil-hotspot,
+[data-reduced-motion="true"] .pack-foil-top-sheen,
+[data-reduced-motion="true"] .pack-drag-peel-flap {
   transform: none !important;
 }
 

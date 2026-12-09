@@ -90,18 +90,6 @@
       return;
     }
 
-    if (key === "s" && appStore.route === "/") {
-      if (
-        appStore.fsm.state === "ANTICIPATING" ||
-        appStore.fsm.state === "REVEALING" ||
-        appStore.fsm.state === "CLIMAX_HOLD"
-      ) {
-        e.preventDefault();
-        appStore.skipReveal();
-      }
-      return;
-    }
-
     if (
       (e.key === " " || e.key === "Enter") &&
       appStore.route === "/" &&
@@ -127,15 +115,17 @@
       appStore.fsm.state === "IDLE"
     ) {
       e.preventDefault();
-      const idx = DEFAULT_PACK_DEFINITIONS.findIndex(
+      const ownedPacks = DEFAULT_PACK_DEFINITIONS.filter(
+        (p) => (appStore.committed.inventory[p.id] ?? 0) > 0,
+      );
+      if (ownedPacks.length === 0) return;
+      const idx = ownedPacks.findIndex(
         (p) => p.id === appStore.committed.selectedPackId,
       );
       const current = idx >= 0 ? idx : 0;
       const delta = e.key === "ArrowRight" ? 1 : -1;
-      const nextIdx =
-        (current + delta + DEFAULT_PACK_DEFINITIONS.length) %
-        DEFAULT_PACK_DEFINITIONS.length;
-      const nextPack = DEFAULT_PACK_DEFINITIONS[nextIdx];
+      const nextIdx = (current + delta + ownedPacks.length) % ownedPacks.length;
+      const nextPack = ownedPacks[nextIdx];
       if (nextPack) appStore.selectPack(nextPack.id);
     }
   }
@@ -165,6 +155,18 @@
         appStore.fsm.state === "CLIMAX_HOLD"),
   );
 
+  // Exact 100dvh viewport-locked tabletop on / IDLE & TEARING so hero pack + CTAs + tray + nav never clip
+  const isHomeTabletop = $derived(
+    route === "/" &&
+      !appStore.loading &&
+      !appStore.loadError &&
+      !appStore.ultDraft &&
+      !appStore.blitzSession &&
+      !appStore.goldenShowcaseActive &&
+      appStore.fsm.pendingChapterMilestone === null &&
+      (appStore.fsm.state === "IDLE" || appStore.fsm.state === "TEARING"),
+  );
+
   const hasSupplyReady = $derived(
     appStore.unlocked.supplyAndForge &&
       (appStore.committed.supply.stacks > 0 || appStore.committed.supply.restedPacks > 0),
@@ -187,13 +189,17 @@
     {
       id: "/honors",
       label: "荣誉",
-      srSuffix: "实验",
+      srSuffix: "奖杯",
       match: (r) => r === "/honors" || r === "/honors/lab",
     },
   ];
 </script>
 
-<div class="ow-paper-ground flex min-h-[100dvh] flex-col text-[#181B20]">
+<div
+  class={`ow-paper-ground flex flex-col text-[#181B20] ${
+    isHomeTabletop ? "h-[100dvh] overflow-hidden" : "min-h-[100dvh]"
+  }`}
+>
   {#if !isImmersiveReveal}
     <TopBar />
   {/if}
@@ -239,37 +245,14 @@
     </div>
   {/if}
 
-  <!-- Optional UR excitement survey strictly guarded to SUMMARY state ONLY -->
-  {#if appStore.pendingSurveyPrompt === "ur_excitement" && appStore.fsm.state === "SUMMARY"}
-    <div class="mx-auto mt-2 w-full max-w-[760px] px-3 sm:px-4">
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0F172A]/20 ur-prism-bg px-3.5 py-2 text-xs text-[#0F172A]">
-        <span class="font-bold">恭喜抽出殿堂 UR！这一刻的惊喜感打几分？（匿名 1 题）</span>
-        <div class="flex items-center gap-1.5">
-          {#each [1, 2, 3, 4, 5] as score}
-            <button
-              type="button"
-              onclick={() =>
-                void appStore.submitMicroSurvey("ur_excitement", score as 1 | 2 | 3 | 4 | 5)}
-              class="hit-target inline-flex items-center justify-center rounded-md border border-[#0F172A]/25 bg-[#FFFFFF]/90 px-2 font-mono-num text-xs font-extrabold text-[#0F172A] hover:bg-[#0F172A] hover:text-[#FFFFFF]"
-            >
-              {score}
-            </button>
-          {/each}
-          <button
-            type="button"
-            onclick={() => (appStore.pendingSurveyPrompt = null)}
-            aria-label="跳过提问"
-            class="hit-target ml-1 inline-flex items-center justify-center rounded px-2 py-1 text-[11px] font-semibold text-[#0F172A]/80 hover:bg-[#FFFFFF]/60"
-          >
-            跳过
-          </button>
-        </div>
-      </div>
-    </div>
-  {/if}
-
   <!-- Main Workspace -->
-  <main class={isImmersiveReveal ? "flex flex-1 flex-col" : "flex-1 pb-24"}>
+  <main
+    class={isImmersiveReveal
+      ? "flex min-h-0 flex-1 flex-col"
+      : isHomeTabletop
+        ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+        : "flex-1 pb-24"}
+  >
     {#if appStore.loading}
       <div class="mx-auto flex max-w-[960px] flex-col items-center justify-center gap-3 px-4 py-24 text-center">
         <div class="h-9 w-9 rounded-full border-2 border-[#B84400] border-t-transparent animate-spin" aria-hidden="true"></div>
@@ -309,24 +292,17 @@
     {:else}
       {#await loadHonorsView()}
         <div class="mx-auto max-w-[960px] px-4 py-12 text-center font-mono-num text-xs text-[#555C66]">
-          正在载入荣誉与实验室...
+          正在载入荣誉与羁绊...
         </div>
       {:then mod}
         <mod.default />
       {/await}
     {/if}
 
-    <!-- Quiet single-line attribution (Full legal notice & telemetry access cleanly inside Settings modal) -->
-    {#if !isImmersiveReveal}
+    <!-- Quiet single-line data attribution (omitted on 100dvh tabletop & immersive reveal) -->
+    {#if !isImmersiveReveal && !isHomeTabletop}
       <footer class="mx-auto mt-2 max-w-[960px] px-4 py-3 text-center text-[11px] text-[#555C66]">
-        <span>数据参考 Liquipedia (CC BY-SA 3.0) · 零付费行为实验模拟器</span>
-        <span aria-hidden="true" class="mx-1.5">·</span>
-        <a
-          href="https://tnyh0330.com/projects/ow-cards/"
-          class="font-semibold text-[#474D57] underline decoration-[#181B20]/25 underline-offset-2 hover:text-[#B84400]"
-        >
-          项目展签
-        </a>
+        <span>选手数据参考 Liquipedia (CC BY-SA 3.0)</span>
       </footer>
     {/if}
   </main>

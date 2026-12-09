@@ -7,6 +7,7 @@
   const catalog = $derived(appStore.catalog);
   const committed = $derived(appStore.committed);
   const isLabTab = $derived(appStore.route === "/honors/lab");
+  const showLabTab = $derived(appStore.entry.isReviewerPreview || isLabTab);
 
   const ownedPlayerIds = $derived.by(() => {
     const set = new Set<string>();
@@ -26,34 +27,42 @@
 </script>
 
 <section class="mx-auto flex w-full max-w-[1080px] flex-col gap-4 px-3 py-4 sm:px-4 sm:py-5">
-  <!-- Sub-route toggle: Honors vs Behavioral Lab & Glass-Box Inspector -->
+  <!-- Header strip: focused on player honors; lab tab only shown in reviewer preview or direct /honors/lab -->
   <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#181B20]/14 bg-[#FFFFFF] p-3.5 shadow-sm">
-    <div class="flex flex-wrap items-center gap-1.5">
-      <button
-        type="button"
-        onclick={() => appStore.navigate("/honors")}
-        aria-current={!isLabTab ? "page" : undefined}
-        class={`hit-target rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-          !isLabTab
-            ? "bg-[#181B20] text-[#F5F2EB]"
-            : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
-        }`}
-      >
-        王朝羁绊与荣誉 ({unlockedTrophyCount}/{STATIC_TROPHY_DEFINITIONS.length})
-      </button>
-      <button
-        type="button"
-        onclick={() => appStore.navigate("/honors/lab")}
-        aria-current={isLabTab ? "page" : undefined}
-        class={`hit-target rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-          isLabTab
-            ? "bg-[#B84400] text-[#FFFFFF]"
-            : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
-        }`}
-      >
-        行为实验室 &amp; 透明面板
-      </button>
-    </div>
+    {#if showLabTab}
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onclick={() => appStore.navigate("/honors")}
+          aria-current={!isLabTab ? "page" : undefined}
+          class={`hit-target rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+            !isLabTab
+              ? "bg-[#181B20] text-[#F5F2EB]"
+              : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
+          }`}
+        >
+          王朝羁绊与荣誉 ({unlockedTrophyCount}/{STATIC_TROPHY_DEFINITIONS.length})
+        </button>
+        <button
+          type="button"
+          onclick={() => appStore.navigate("/honors/lab")}
+          aria-current={isLabTab ? "page" : undefined}
+          class={`hit-target rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+            isLabTab
+              ? "bg-[#B84400] text-[#FFFFFF]"
+              : "bg-[#F5F2EB] text-[#181B20] hover:bg-[#EAE5DA]"
+          }`}
+        >
+          实验检视
+        </button>
+      </div>
+    {:else}
+      <div class="flex items-center gap-2">
+        <span class="rounded-lg bg-[#181B20] px-3 py-1.5 text-xs font-bold text-[#F5F2EB]">
+          王朝羁绊与荣誉 ({unlockedTrophyCount}/{STATIC_TROPHY_DEFINITIONS.length})
+        </span>
+      </div>
+    {/if}
 
     <span class="font-mono-num text-xs text-[#474D57]">
       累计开包 <strong class="text-[#181B20]">{committed.totalPacksOpened}</strong> · 抽卡 <strong class="text-[#181B20]">{committed.totalCardsDrawn}</strong>

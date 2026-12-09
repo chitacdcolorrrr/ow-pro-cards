@@ -1,72 +1,38 @@
 <script lang="ts">
   import { xpForNextLevel } from "@ow-pro-cards/core";
-  import { HQH_RETURN_MARK_SVG } from "../assets/brand-icons.js";
-  import { mountStaticSvg } from "../static-svg.js";
   import { appStore } from "../store.svelte.js";
 
   const presented = $derived(appStore.fsm.presented);
   const committed = $derived(appStore.committed);
   const xpNeeded = $derived(xpForNextLevel(presented.level));
-  const returnTarget = $derived(appStore.entry.returnTarget);
   const totalCatalog = $derived(appStore.catalog?.cards.length ?? 336);
   const audioSilent = $derived(
     committed.preferences.audioMuted || committed.preferences.audioVolume <= 0,
   );
-  const telemetryDryRun = $derived(appStore.telemetry.isDryRun());
-  const telemetryEnabled = $derived.by(() => {
-    void appStore.telemetryRev;
-    return appStore.telemetry.isEnabled();
-  });
 </script>
 
-<!-- Quiet Apex-Cards-inspired top bar: symmetrical left/right icon pills + clean center wordmark -->
-<header class="relative z-30 w-full">
-  <div class="ow-topbar-grid mx-auto max-w-[960px] px-3 pt-2.5 pb-1 sm:px-5 sm:pt-3.5">
-    <!-- Left: Portfolio Return Mark + Subtle Level Pill -->
+<!-- Quiet symmetrical top bar: clean level badge + creative title + 3 utility controls -->
+<header class="relative z-30 w-full shrink-0">
+  <div class="ow-topbar-grid mx-auto max-w-[960px] px-3 py-1.5 sm:px-5 sm:py-2">
+    <!-- Left: Clean Level Badge (no telemetry dot or inspector trigger) -->
     <div class="flex min-w-0 items-center gap-1.5">
-      <a
-        href={returnTarget.href}
-        aria-label={returnTarget.label === "lab"
-          ? "返回 hqh / lab 交互实验目录"
-          : "返回 hqh / work 作品集展签页"}
-        class="hit-target inline-flex h-9 items-center rounded-full border border-[#181B20]/14 bg-[#FFFFFF]/92 px-2.5 text-xs font-semibold text-[#181B20] no-underline shadow-2xs transition hover:border-[#B84400] hover:text-[#B84400]"
+      <div
+        title={`Lv.${presented.level} · ${presented.xp}/${xpNeeded} XP`}
+        class="inline-flex h-8 items-center rounded-full border border-[#181B20]/14 bg-[#FFFFFF]/92 px-3 font-mono-num text-[11px] font-bold text-[#181B20] shadow-2xs sm:h-9"
       >
-        <span
-          class="static-svg-host inline-block h-[16px] w-[40px] shrink-0"
-          aria-hidden="true"
-          use:mountStaticSvg={HQH_RETURN_MARK_SVG}
-        ></span>
-      </a>
-
-      <button
-        type="button"
-        onclick={() => appStore.openModal({ kind: "inspector" })}
-        title={`Lv.${presented.level} (${presented.xp}/${xpNeeded} XP) · 点击查看透明研究面板`}
-        class="hit-target hidden h-9 items-center gap-1.5 rounded-full border border-[#181B20]/14 bg-[#FFFFFF]/92 px-2.5 font-mono-num text-[11px] font-bold text-[#181B20] shadow-2xs transition hover:border-[#B84400] sm:inline-flex"
-      >
-        <span
-          class={`h-1.5 w-1.5 rounded-full ${
-            telemetryDryRun
-              ? "bg-[#9A4D00]"
-              : telemetryEnabled
-                ? "bg-[#047857]"
-                : "bg-[#6B7280]"
-          }`}
-          aria-hidden="true"
-        ></span>
         <span>Lv.{presented.level}</span>
-        <span class="sr-only">{telemetryDryRun ? " 评审只读" : " 透明研究"}</span>
-      </button>
+        <span class="sr-only">（经验 {presented.xp}/{xpNeeded}）</span>
+      </div>
     </div>
 
-    <!-- Center: Clean Title & Single-Line Subtitle -->
+    <!-- Center: Creative Title & Compact Single-Line Subtitle -->
     <div class="flex min-w-0 flex-col items-center text-center">
-      <h1 class="m-0 flex items-baseline gap-1 whitespace-nowrap text-[19px] font-extrabold leading-none tracking-tight sm:text-[24px]">
-        <span class="font-display text-[24px] tracking-wide text-[#B84400] sm:text-[29px]">OW</span>
-        <span class="text-[#181B20]">选手抽卡</span>
+      <h1 class="m-0 flex items-baseline gap-1 whitespace-nowrap text-[15px] font-extrabold leading-none tracking-tight min-[380px]:gap-1.5 min-[380px]:text-[17px] sm:text-[22px]">
+        <span class="font-display text-[19px] tracking-wide text-[#B84400] min-[380px]:text-[22px] sm:text-[28px] sm:tracking-wider">OVERTIME</span>
+        <span class="text-[#181B20]">加时纪</span>
       </h1>
-      <p class="mt-1 truncate font-mono-num text-[11px] text-[#555C66]">
-        {totalCatalog} 卡 · 已开 {committed.totalPacksOpened} 包
+      <p class="mt-0.5 max-w-full truncate font-mono-num text-[11px] text-[#555C66]">
+        <span class="hidden sm:inline">守望电竞 2016–2026 ·{" "}</span>{totalCatalog} 档案 · 已开 {committed.totalPacksOpened} 包
       </p>
     </div>
 

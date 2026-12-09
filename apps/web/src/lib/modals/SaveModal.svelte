@@ -69,20 +69,20 @@
 
 <ModalShell
   titleId="save-modal-title"
-  title="偏好设置、音频控制与本地存档"
-  subtitle="音量与节奏偏好 100% 仅存本地 localStorage，绝不上报任何遥测或指纹"
+  title="设置与本地存档"
+  subtitle="音频、开包节奏与收藏进度均保存在本地浏览器"
   {onClose}
 >
   <div class="flex flex-col gap-4">
-    <!-- 0. Audio, Pacing & Vestibular Accessibility Preferences (Dir2 V4-A + Dir3 A-F7) -->
+    <!-- 0. Audio, Pacing & Vestibular Accessibility Preferences -->
     <div class="rounded-xl border border-[#181B20]/14 bg-[#F5F2EB] p-3.5">
-      <h3 class="text-sm font-bold text-[#181B20]">0. 声学音量与仪式节拍偏好</h3>
+      <h3 class="text-sm font-bold text-[#181B20]">0. 音效与开包节奏</h3>
 
-      <!-- Power-law master volume slider (NEVER sent to telemetry!) -->
+      <!-- Power-law master volume slider -->
       <div class="mt-2.5 flex flex-col gap-1.5 rounded-lg bg-[#FFFFFF] p-3">
         <div class="flex items-center justify-between gap-2 text-xs">
           <label for="audio-volume-slider" class="font-bold text-[#181B20]">
-            程序化合成器主音量（幂律平滑曲线）
+            合成器主音量
           </label>
           <span class="font-mono-num font-extrabold text-[#B84400]">
             {prefs.audioMuted ? "已静音" : `${volumePct}%`}
@@ -99,7 +99,7 @@
           class="w-full accent-[#B84400]"
         />
         <p class="text-[11px] text-[#555C66]">
-          纯浏览器原生 Web Audio 合成（0 音频外链），具体音量数值绝不进入遥测载荷。
+          浏览器本地 Web Audio 实时合成，无外部音频资源加载。
         </p>
       </div>
 
@@ -339,20 +339,23 @@
       </div>
     </div>
 
-    <!-- 4. About, Glass-Box Telemetry & Legal Notice (moved cleanly off homepage tabletop) -->
+    <!-- 4. Concise Privacy Note & Data Attribution -->
     <div class="rounded-xl border border-[#181B20]/14 bg-[#F3EFE6] p-3.5 text-xs text-[#474D57]">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-sm font-bold text-[#181B20]">4. 关于项目、遥测透明面板与声明</h3>
-        <button
-          type="button"
-          onclick={() => appStore.openModal({ kind: "inspector" })}
-          class="hit-target rounded-full bg-[#181B20] px-3.5 py-1.5 text-[11px] font-bold text-[#F5F2EB] hover:bg-[#B84400]"
+      <h3 class="text-sm font-bold text-[#181B20]">4. 隐私说明与关于</h3>
+      <p class="mt-1.5 leading-relaxed">
+        本站不收集任何个人身份信息或账户数据，仅在后台记录匿名交互事件（无 Cookie、无第三方追踪），用于开展交互体验（UX）实验。项目代码已在
+        <a
+          href="https://github.com/chitacdcolorrrr/ow-pro-cards"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="font-semibold text-[#181B20] underline"
         >
-          打开实时遥测透明面板
-        </button>
-      </div>
-      <p class="mt-2 leading-relaxed">
-        本应用为独立个人作品集项目与零付费行为心理学模拟器，与暴雪娱乐（Blizzard Entertainment）或 Overwatch Esports 无官方从属关系。选手履历参考
+          GitHub 公开仓库
+        </a>
+        开放，欢迎随时查验。
+      </p>
+      <p class="mt-1.5 leading-relaxed">
+        独立免费同人收藏项目，与暴雪娱乐（Blizzard Entertainment）或 Overwatch Esports 无官方从属关系。选手履历参考
         <a
           href="https://liquipedia.net/overwatch/"
           target="_blank"
@@ -361,22 +364,11 @@
         >
           Liquipedia Overwatch Wiki
         </a>
-        （CC BY-SA 3.0）；卡面等高线纹样、评分、策展评语与程序化音效均为原创。
+        （CC BY-SA 3.0）。
       </p>
       <p class="mt-1.5 font-mono-num text-[11px] text-[#555C66]">
-        快捷键：Space 拆/翻/继续 · S 跳过 · Q 终极选秀 · M 静音 · F 极速 · ←/→ 切包
+        快捷键：Space 拆/翻/继续 · Q 终极选秀 · M 静音 · F 极速 · ←/→ 切包
       </p>
-      <div class="mt-2 flex flex-wrap gap-3 text-[11px]">
-        <a
-          href="https://tnyh0330.com/projects/ow-cards/"
-          class="font-semibold text-[#B84400] underline"
-        >
-          项目展签 · tnyh0330.com/projects/ow-cards/
-        </a>
-        <a href="https://tnyh0330.com/" class="font-semibold text-[#474D57] underline">
-          hqh 作品集首页
-        </a>
-      </div>
     </div>
   </div>
 </ModalShell>

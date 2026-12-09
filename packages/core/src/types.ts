@@ -581,15 +581,7 @@ export interface SurveyPayload {
   stop_reason_code?: StopReasonCode | null;
 }
 
-export type ReturnTargetKey = "work" | "lab";
-
-export interface ReturnTarget {
-  readonly href: string;
-  readonly label: ReturnTargetKey;
-}
-
 export interface EntryContext {
-  returnTarget: ReturnTarget;
   isReviewerPreview: boolean;
   labOverride: boolean;
   telemetryDryRun: boolean;

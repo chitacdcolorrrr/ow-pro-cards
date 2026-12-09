@@ -1,19 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
-  <rect width="1200" height="630" fill="#F5F2EB"/>
+  <rect width="1200" height="630" fill="#F3EFE6"/>
   <path d="M0 90H1200M0 180H1200M0 270H1200M0 360H1200M0 450H1200M0 540H1200M120 0V630M240 0V630M360 0V630M480 0V630M600 0V630M720 0V630M840 0V630M960 0V630M1080 0V630" stroke="#181B20" stroke-opacity="0.045" stroke-width="1"/>
   <rect x="64" y="64" width="1072" height="502" rx="18" fill="#FFFFFF" stroke="#181B20" stroke-opacity="0.14" stroke-width="1.5"/>
-  <rect x="104" y="106" width="290" height="406" rx="16" fill="#181B20"/>
-  <rect x="104" y="106" width="290" height="10" rx="4" fill="#F06A00"/>
-  <rect x="128" y="142" width="242" height="338" rx="10" fill="none" stroke="#F5F2EB" stroke-opacity="0.22" stroke-width="1.5"/>
-  <polygon points="249,232 308,266 308,334 249,368 190,334 190,266" fill="none" stroke="#F06A00" stroke-width="2.5"/>
-  <text x="249" y="312" text-anchor="middle" fill="#F5F2EB" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="34" font-weight="700">OW</text>
-  <text x="249" y="446" text-anchor="middle" fill="#F06A00" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="14" letter-spacing="3">ARCHIVAL FOIL PACK</text>
-  <rect x="442" y="138" width="136" height="30" rx="4" fill="#B84400"/>
-  <text x="510" y="158" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13" font-weight="700">ZERO-DEADTIME</text>
-  <text x="442" y="246" fill="#181B20" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="56" font-weight="800">OW PRO CARDS</text>
-  <text x="442" y="302" fill="#474D57" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="28" font-weight="600">守望先锋全球职业选手球星卡 · 行为心理学实验室</text>
-  <text x="442" y="368" fill="#555C66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="19">336 CURATED CARDS · 36 MICRO-FOLIOS · WEB AUDIO DSP · EXP 2 × EXP 3</text>
+  <!-- Stylized Foil Pack Preview -->
+  <rect x="104" y="106" width="290" height="418" rx="14" fill="#171B22"/>
+  <rect x="104" y="106" width="290" height="44" rx="14" fill="#0F1218"/>
+  <line x1="110" y1="150" x2="388" y2="150" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="366" y="134" text-anchor="end" fill="#CBD5E1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700" letter-spacing="2">TEAR</text>
+  <!-- Organic contour lines -->
+  <path d="M104 208Q184 176 248 214T394 196M104 268Q194 230 264 274T394 252M104 334Q198 294 276 340T394 318M104 402Q192 366 268 412T394 394" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.2"/>
+  <path d="M168 232C206 196 296 202 324 246C352 290 324 358 268 370C212 382 150 342 148 292C146 262 152 248 168 232Z" fill="none" stroke="#F06A00" stroke-opacity="0.38" stroke-width="1.2"/>
+  <!-- Swiss 4-corner registration lugs -->
+  <path d="M148 228V212H164M350 228V212H334M148 396V412H164M350 396V412H334" fill="none" stroke="#F5F2EB" stroke-opacity="0.5" stroke-width="1.8"/>
+  <text x="249" y="304" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="38" font-weight="800" letter-spacing="2">OVERTIME</text>
+  <rect x="217" y="324" width="64" height="3" rx="1.5" fill="#F06A00"/>
+  <text x="249" y="358" text-anchor="middle" fill="#E2E8F0" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="20" font-weight="700" letter-spacing="4">加时纪</text>
+  <text x="249" y="476" text-anchor="middle" fill="#CBD5E1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13" letter-spacing="2.5">336 PRO ARCHIVE</text>
+  <!-- Editorial Title Column -->
+  <rect x="442" y="138" width="186" height="30" rx="4" fill="#B84400"/>
+  <text x="535" y="158" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13" font-weight="700" letter-spacing="1.5">2016–2026 ARCHIVE</text>
+  <text x="442" y="246" fill="#181B20" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="56" font-weight="800">OVERTIME · 加时纪</text>
+  <text x="442" y="302" fill="#474D57" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="28" font-weight="600">守望先锋全球职业选手典藏卡册</text>
+  <text x="442" y="368" fill="#555C66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="19">336 PRO ARCHIVE · 36 MICRO-FOLIOS · 2016–2026</text>
   <line x1="442" y1="430" x2="1088" y2="430" stroke="#181B20" stroke-opacity="0.14" stroke-width="1"/>
-  <text x="442" y="476" fill="#181B20" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="18" font-weight="700">hqh · ow-cards.tnyh0330.com</text>
-  <text x="1088" y="476" text-anchor="end" fill="#555C66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16">ZERO TRACKING · HARD CSP 'SELF'</text>
+  <text x="442" y="476" fill="#181B20" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="18" font-weight="700">OVERTIME · ow-cards.tnyh0330.com</text>
+  <text x="1088" y="476" text-anchor="end" fill="#555C66" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16">FREE COLLECTOR ARCHIVE</text>
 </svg>

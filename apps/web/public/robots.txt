@@ -1,6 +1,5 @@
-# OW Pro Cards — Portfolio & Behavioral Interaction Lab
+# OW Pro Cards — Behavioral Interaction Lab
 # Canonical host: https://ow-cards.tnyh0330.com/
-# Portfolio brief: https://tnyh0330.com/projects/ow-cards/
 
 User-agent: *
 Allow: /

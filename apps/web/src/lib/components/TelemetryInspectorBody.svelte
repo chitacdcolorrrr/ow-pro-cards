@@ -520,7 +520,7 @@
         <h3 class="text-sm font-bold text-[#181B20]">完整隐私声明与行为研究伦理边界</h3>
         <ul class="mt-2 list-disc space-y-1.5 pl-4">
           <li>
-            <strong>零变现纯免费个人作品集研究：</strong>本应用为个人交互设计与行为心理学实验作品，无任何充值、付费道具或商业广告。
+            <strong>零变现纯免费交互研究：</strong>本应用为交互设计与行为心理学实验项目，无任何充值、付费道具或商业广告。
           </li>
           <li>
             <strong>零跨会话追踪与零终端遥测写入：</strong>遥测仅使用页面内存中的随机 UUID v4，不写入任何 Cookie、localStorage 或 IndexedDB；页面关闭即销毁。浏览器 localStorage 仅保存你的本地游戏进度与本地偏好（音量滑块数值绝不进遥测）。

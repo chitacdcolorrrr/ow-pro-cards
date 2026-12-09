@@ -151,7 +151,6 @@ export class AppStore {
 
   // Navigation & entry context
   entry = $state<EntryContext>({
-    returnTarget: { href: "https://tnyh0330.com/projects/ow-cards/", label: "work" },
     isReviewerPreview: false,
     labOverride: false,
     telemetryDryRun: false,
@@ -186,6 +185,7 @@ export class AppStore {
   activeAnticipationMs = $state(0);
   tearReboundTick = $state(0);
   sealFlashTick = $state(0);
+  revealCursorPos = $state(0);
   activeSlowRoll = $state<ActiveSlowRollState | null>(null);
   overloadCardIndex = $state<number | null>(null);
   completedFolioOnClimax = $state<MicroFolio | null>(null);
@@ -533,6 +533,7 @@ export class AppStore {
     // A-F4: Always reset() packEffects instead of bare dispose()!
     this.packEffects.reset();
     this.inPreRevealSilence = false;
+    this.revealCursorPos = 0;
     this.activeSlowRoll = null;
     this.overloadCardIndex = null;
     this.completedFolioOnClimax = null;
@@ -777,33 +778,41 @@ export class AppStore {
       this.overloadCardIndex = bestOverloadIdx;
     }
 
-    // 7. Compute anticipation & silence cadence (M06 all-dup matte collapse vs M07 riser)
+    // 7. Compute physical pack tear & anticipation cadence (M06 all-dup matte collapse vs physical tear)
     const meta = RARITY_META[batch.maxRarity];
     const hasHighNew = batch.cards.some(
       (c) => c.card.rarity === "UR" || (c.card.rarity === "SSR" && c.isNew),
     );
-    let anticipationMs = meta.anticipationMs;
+    const physicalTearFloorMs: Record<PlayerCard["rarity"], number> = {
+      N: 920,
+      R: 1050,
+      SR: 1220,
+      SSR: 1480,
+      UR: 1780,
+    };
+    let anticipationMs = Math.max(meta.anticipationMs, physicalTearFloorMs[batch.maxRarity]);
     let silenceMs = meta.silenceMs;
 
     if (batch.isAllDuplicateLowRarity) {
-      // M06 / V-F3: 120ms flat collapse straight to matte archival ledger (zero riser/pulse)
-      anticipationMs = 120;
+      // M06 / V-F3: fast matte collapse straight to archival ledger (zero celebratory pulse)
+      anticipationMs = 220;
       silenceMs = 0;
     } else if (reducedMotion) {
-      anticipationMs = 120;
+      anticipationMs = 260;
       silenceMs = 0;
     } else if (effectiveMode === "fast") {
       if (this.committed.preferences.smartSuspenseProtect && hasHighNew) {
-        anticipationMs = batch.maxRarity === "UR" ? 950 : 650;
+        anticipationMs = batch.maxRarity === "UR" ? 1080 : 840;
         silenceMs = batch.maxRarity === "UR" ? 110 : 80;
       } else {
-        anticipationMs = 120;
+        anticipationMs = 420;
         silenceMs = 0;
       }
     }
 
     this.activeAnticipationMs = anticipationMs;
     this.activeSilenceMs = silenceMs;
+    this.revealCursorPos = 0;
     this.activeSlowRoll = null;
     this.completedFolioOnClimax = null;
 
@@ -1086,22 +1095,33 @@ export class AppStore {
     }
   }
 
+  /** Strictly sequential 1-by-1 reveal step: flip current sealed card, or advance to next sealed card back. */
   flipNextFocusCard(): void {
     if (this.fsm.state !== "REVEALING" || !this.fsm.batch) return;
     if (this.activeSlowRoll) {
       this.completeActiveSlowRollImmediately();
       return;
     }
-    const nextIdx = this.fsm.batch.highlightIndices.find(
-      (idx) => !this.fsm.revealedMask[idx],
-    );
-    if (nextIdx !== undefined) {
-      this.flipFocusCard(nextIdx, true);
-    } else {
-      this.fsm = revealNextFocusCard(this.fsm, this.committed);
-      if (this.fsm.state === "SUMMARY") {
-        this.onEnterSummary(false);
-      }
+    const highlights = this.fsm.batch.highlightIndices;
+    if (highlights.length === 0) return;
+
+    const safePos = Math.max(0, Math.min(this.revealCursorPos, highlights.length - 1));
+    const currentIdx = highlights[safePos];
+    if (currentIdx !== undefined && !this.fsm.revealedMask[currentIdx]) {
+      this.flipFocusCard(currentIdx, true);
+      return;
+    }
+
+    const nextPos = highlights.findIndex((idx) => !this.fsm.revealedMask[idx]);
+    if (nextPos >= 0) {
+      this.revealCursorPos = nextPos;
+      this.audio.playUiTick();
+      return;
+    }
+
+    this.fsm = revealNextFocusCard(this.fsm, this.committed);
+    if (this.fsm.state === "SUMMARY") {
+      this.onEnterSummary(false);
     }
   }
 
@@ -1131,6 +1151,7 @@ export class AppStore {
     const seen = this.fsm.presented.revealedCardIndices.length;
     this.packEffects.reset();
     this.inPreRevealSilence = false;
+    this.revealCursorPos = 0;
     this.activeSlowRoll = null;
     this.audio.recordRapidSkipForFatigue();
     this.fsm = skipAll(this.fsm, this.committed);
@@ -1250,6 +1271,7 @@ export class AppStore {
     const { nextCtx, nextCommitted } = completeSummary(this.fsm, this.committed);
     this.fsm = nextCtx;
     this.committed = nextCommitted;
+    this.revealCursorPos = 0;
     this.completedFolioOnClimax = null;
     this.readyForDecisionAt = Date.now();
     this.storage.saveImmediate(nextCommitted);
@@ -2130,6 +2152,7 @@ export class AppStore {
     this.sessionBlitzRounds = 0;
     this.goldenShowcaseActive = false;
     this.sessionPeakCard = null;
+    this.revealCursorPos = 0;
     this.activeSlowRoll = null;
     this.overloadCardIndex = null;
     // A-F7: explicitly restore audio engine mute/volume state on reset

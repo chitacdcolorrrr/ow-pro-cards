@@ -24,6 +24,8 @@
     animateImprint?: boolean;
     badgeNote?: string;
     showQuickActions?: boolean;
+    externalTiltNx?: number;
+    externalTiltNy?: number;
     onInspectFull?: () => void;
   }
 
@@ -34,6 +36,8 @@
     animateImprint = false,
     badgeNote,
     showQuickActions = true,
+    externalTiltNx = 0,
+    externalTiltNy = 0,
     onInspectFull,
   }: Props = $props();
 
@@ -41,7 +45,8 @@
   let isFlipped = $state(false);
   let selectedStatIdx = $state<number | null>(null);
   let isTilting = $state(false);
-  let tiltTransform = $state("");
+  let pointerNx = $state(0);
+  let pointerNy = $state(0);
   let sheenPx = $state("50%");
   let sheenPy = $state("35%");
 
@@ -50,8 +55,26 @@
     void card.id;
     isFlipped = false;
     selectedStatIdx = null;
-    tiltTransform = "";
+    pointerNx = 0;
+    pointerNy = 0;
+    sheenPx = "50%";
+    sheenPy = "35%";
     isTilting = false;
+  });
+
+  const activeNx = $derived(isTilting ? pointerNx : externalTiltNx);
+  const activeNy = $derived(isTilting ? pointerNy : externalTiltNy);
+  const hasExternalTilt = $derived(
+    !isTilting && (Math.abs(externalTiltNx) > 0.01 || Math.abs(externalTiltNy) > 0.01),
+  );
+  const card3dTransform = $derived.by(() => {
+    if (!isTilting && !hasExternalTilt) return undefined;
+    const deg = isTilting ? 10.5 : 6.5;
+    const flipDeg = isFlipped ? 180 : 0;
+    const ry = flipDeg + activeNx * deg;
+    const rx = (isFlipped ? 1 : -1) * activeNy * deg;
+    const sc = isTilting ? " scale3d(1.016, 1.016, 1.016)" : "";
+    return `rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg)${sc}`;
   });
 
   const meta = $derived(RARITY_META[card.rarity]);
@@ -115,47 +138,49 @@
   }
 
   function handlePointerMove(e: PointerEvent) {
-    if (isReducedMotion()) return;
+    if (e.pointerType === "touch" || isReducedMotion()) return;
     const el = e.currentTarget as HTMLElement;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const x = (e.clientX - rect.left) / rect.width;
-    const y = (e.clientY - rect.top) / rect.height;
-    const nx = (x - 0.5) * 2;
-    const ny = (y - 0.5) * 2;
-    isTilting = true;
+    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    pointerNx = (x - 0.5) * 2;
+    pointerNy = (y - 0.5) * 2;
     sheenPx = `${(x * 100).toFixed(1)}%`;
     sheenPy = `${(y * 100).toFixed(1)}%`;
-    const flipDeg = isFlipped ? 180 : 0;
-    tiltTransform = `rotateY(${(flipDeg + nx * 7.5).toFixed(2)}deg) rotateX(${(-ny * 7.5).toFixed(2)}deg)`;
+    isTilting = true;
   }
 
   function handlePointerLeave() {
     isTilting = false;
+    pointerNx = 0;
+    pointerNy = 0;
     sheenPx = "50%";
     sheenPy = "35%";
-    tiltTransform = "";
   }
 
   function toggleFlip() {
     isFlipped = !isFlipped;
     isTilting = false;
-    tiltTransform = "";
+    pointerNx = 0;
+    pointerNy = 0;
   }
 </script>
 
 <!-- Locked v5 310×465px (2:3) Interactive Collector Showcase Card (3D Tilt + Front/Back Flip) -->
-<article class="flex w-full max-w-[310px] flex-col items-center gap-2.5">
+<article class="cs-card-root flex w-full flex-col items-center gap-2.5">
   <div
     role="presentation"
-    class={`v5-card-scene v5-card-interactive w-full ${isTilting ? "is-tilting" : ""}`}
-    style={`--px:${sheenPx};--py:${sheenPy};`}
+    class={`v5-card-scene v5-card-interactive cs-scene w-full ${isTilting || hasExternalTilt ? "is-tilting" : ""}`}
+    data-tilting={isTilting ? "true" : "false"}
+    style={`--px:${sheenPx};--py:${sheenPy};--nx:${activeNx.toFixed(3)};--ny:${activeNy.toFixed(3)};`}
     onpointermove={handlePointerMove}
     onpointerleave={handlePointerLeave}
+    onpointercancel={handlePointerLeave}
   >
     <div
-      class={`v5-card-3d ${isFlipped ? "is-flipped" : ""}`}
-      style={tiltTransform ? `transform:${tiltTransform};` : undefined}
+      class={`v5-card-3d cs-card-3d ${isFlipped ? "is-flipped" : ""}`}
+      style={card3dTransform ? `transform:${card3dTransform};` : undefined}
     >
       <!-- ================= FRONT FACE: 5:7.5 Master × Star-Sea × Hero Line-Art × D+C Nameplate ================= -->
       <div class={`v5-card-face p-[6px] ${t.tierClass}`}>
@@ -186,6 +211,10 @@
           />
 
           <div class="v5-foil-sheen" aria-hidden="true"></div>
+          <div class={`cs-gloss-layer cs-gloss-${card.rarity}`} aria-hidden="true">
+            <div class="cs-gloss-ribbon"></div>
+            <div class="cs-gloss-spot"></div>
+          </div>
 
           <!-- TOP CORNERS (pointer-events-none on container so astrolabe below remains cleanly clickable) -->
           <div class="pointer-events-none relative z-10 flex items-start justify-between px-4 pt-3.5">
@@ -358,18 +387,22 @@
 
       <!-- ================= BACK FACE: Complex 22-Level Topographic Contours (260×390) ================= -->
       <div class={`v5-card-face v5-card-back p-[6px] ${t.tierClass}`}>
-        <div class="v5-card-inner flex flex-col justify-between px-4 py-3.5">
+        <div class="v5-card-inner flex flex-col justify-between gap-2 px-4 py-3.5">
           <div class="v5-micro-brush" aria-hidden="true"></div>
           <div class="v5-static-luster" aria-hidden="true"></div>
 
           <CardBackTopoSvg seed={card.patternSeed} rarity={card.rarity} uid={`csb-${uid}`} />
+          <div class={`cs-gloss-layer cs-gloss-${card.rarity}`} aria-hidden="true">
+            <div class="cs-gloss-ribbon"></div>
+            <div class="cs-gloss-spot"></div>
+          </div>
 
           <!-- Top Dossier Header -->
           <div
             class="relative z-10 flex items-start justify-between gap-2 border-b pb-2.5"
             style={`border-color:${t.divider};`}
           >
-            <div class="min-w-0">
+            <div class="min-w-0 flex-1">
               <div class={`font-syne truncate text-[20px] font-extrabold leading-none tracking-[0.05em] uppercase ${t.inkClass}`}>
                 {card.handle}
               </div>
@@ -474,9 +507,24 @@
       type="button"
       onclick={toggleFlip}
       aria-pressed={isFlipped}
-      class="hit-target inline-flex items-center gap-1.5 rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3 py-1 text-[11px] font-bold text-[#181B20] shadow-2xs transition hover:border-[#B84400]"
+      aria-label={isFlipped ? "翻回正面" : "翻看背面"}
+      class="hit-target inline-flex items-center gap-1.5 rounded-full border border-[#181B20]/18 bg-[#FFFFFF] px-3.5 py-1 text-[11px] font-bold text-[#181B20] shadow-2xs transition hover:border-[#B84400]"
     >
-      <span>{isFlipped ? "翻回正面（星海×英雄）" : "翻看卡背（22 级等高线）"}</span>
+      <svg
+        viewBox="0 0 24 24"
+        class="h-3.5 w-3.5 shrink-0"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.1"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M21 12a9 9 0 0 1-15.4 6.4L3 16" />
+        <path d="M3 12a9 9 0 0 1 15.4-6.4L21 8" />
+        <path d="M21 3v5h-5M3 21v-5h5" />
+      </svg>
+      <span>翻面</span>
     </button>
 
     {#if showQuickActions}
@@ -517,3 +565,141 @@
     {/if}
   </div>
 </article>
+
+<style>
+  .cs-card-root {
+    max-width: var(--cs-max-w, 310px);
+  }
+
+  .cs-scene {
+    perspective: 1000px;
+  }
+
+  .cs-card-3d {
+    transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .cs-scene.is-tilting .cs-card-3d {
+    transition: transform 90ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    will-change: transform;
+  }
+
+  /* 2.2x specular-slip glossy foil sheen (GPU transform + opacity only, zero mix-blend) */
+  .cs-gloss-layer {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 21;
+    overflow: hidden;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity 260ms ease;
+  }
+
+  .cs-scene:hover .cs-gloss-layer,
+  .cs-scene.is-tilting .cs-gloss-layer {
+    opacity: 1;
+  }
+
+  .cs-gloss-spot {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      circle 185px at var(--px, 50%) var(--py, 35%),
+      rgba(255, 255, 255, 0.30) 0%,
+      rgba(255, 255, 255, 0.11) 34%,
+      transparent 70%
+    );
+  }
+
+  .cs-gloss-ribbon {
+    position: absolute;
+    inset: -48%;
+    transform: translate3d(
+      calc(var(--nx, 0) * -22%),
+      calc(var(--ny, 0) * -18%),
+      0
+    );
+    transition: transform 110ms linear;
+  }
+
+  .cs-gloss-N .cs-gloss-ribbon {
+    background: linear-gradient(
+      118deg,
+      transparent 34%,
+      rgba(255, 255, 255, 0.24) 47%,
+      rgba(255, 255, 255, 0.08) 54%,
+      transparent 66%
+    );
+  }
+
+  .cs-gloss-R .cs-gloss-ribbon {
+    background: linear-gradient(
+      118deg,
+      transparent 30%,
+      rgba(125, 211, 252, 0.22) 44%,
+      rgba(255, 255, 255, 0.24) 50%,
+      rgba(56, 189, 248, 0.16) 56%,
+      transparent 68%
+    );
+  }
+
+  .cs-gloss-SR .cs-gloss-ribbon {
+    background: linear-gradient(
+      118deg,
+      transparent 28%,
+      rgba(216, 180, 254, 0.24) 42%,
+      rgba(255, 255, 255, 0.24) 49%,
+      rgba(168, 85, 247, 0.20) 56%,
+      transparent 69%
+    );
+  }
+
+  .cs-gloss-SSR .cs-gloss-ribbon {
+    background: linear-gradient(
+      116deg,
+      transparent 26%,
+      rgba(253, 230, 138, 0.28) 41%,
+      rgba(255, 255, 255, 0.30) 49%,
+      rgba(245, 158, 11, 0.22) 57%,
+      transparent 70%
+    );
+  }
+
+  .cs-gloss-UR .cs-gloss-ribbon {
+    background: linear-gradient(
+      118deg,
+      transparent 22%,
+      rgba(34, 211, 238, 0.26) 38%,
+      rgba(253, 224, 71, 0.26) 48%,
+      rgba(232, 121, 249, 0.26) 58%,
+      transparent 74%
+    );
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cs-card-3d {
+      transition: none !important;
+    }
+    .cs-gloss-ribbon {
+      transform: none !important;
+      transition: none !important;
+    }
+    .cs-gloss-layer {
+      opacity: 0 !important;
+    }
+  }
+
+  :global([data-reduced-motion="true"]) .cs-card-3d {
+    transition: none !important;
+  }
+
+  :global([data-reduced-motion="true"]) .cs-gloss-ribbon {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  :global([data-reduced-motion="true"]) .cs-gloss-layer {
+    opacity: 0 !important;
+  }
+</style>

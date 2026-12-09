@@ -3,7 +3,6 @@ import {
   MAX_TELEMETRY_BATCH_BYTES,
   MAX_TELEMETRY_BATCH_EVENTS,
   PHASE1_EXPERIMENT_LAYERS,
-  RETURN_TARGETS,
   applyLabOverride,
   assignExperimentArms,
   computeLocalPsychProfile,
@@ -344,25 +343,21 @@ describe("telemetry strict 8-event + survey Valibot validation (anti-PII)", () =
   });
 });
 
-describe("entry parameter whitelist & reviewer preview (DOMAIN_INTEGRATION_PLAN §4.3)", () => {
-  it("whitelists ?from=work|lab and neutralizes malicious redirect/XSS payloads", () => {
+describe("entry parameter stripping & reviewer preview", () => {
+  it("strips ?from= (including malicious payloads) without keeping any main-site redirect", () => {
     const fromWork = consumeEntryParams("?from=work", "/");
-    expect(fromWork.returnTarget).toEqual(RETURN_TARGETS.work);
     expect(fromWork.cleanUrl).toBe("/");
     expect(fromWork.hadStrippedParams).toBe(true);
     expect(fromWork.isReviewerPreview).toBe(false);
 
     const fromLab = consumeEntryParams("?from=lab&tab=1", "/binder", "#top");
-    expect(fromLab.returnTarget).toEqual(RETURN_TARGETS.lab);
     expect(fromLab.cleanUrl).toBe("/binder?tab=1#top");
 
-    // Malicious open-redirect / XSS must ALWAYS collapse to safe work URL
     const malicious = consumeEntryParams("?from=javascript:alert(1)", "/");
-    expect(malicious.returnTarget).toEqual(RETURN_TARGETS.work);
     expect(malicious.cleanUrl).toBe("/");
 
     const evilUrl = consumeEntryParams("?from=https://evil.example/phish", "/");
-    expect(evilUrl.returnTarget).toEqual(RETURN_TARGETS.work);
+    expect(evilUrl.cleanUrl).toBe("/");
   });
 
   it("enables labOverride + telemetryDryRun on ?preview=reviewer and calls history.replaceState", () => {
@@ -381,7 +376,6 @@ describe("entry parameter whitelist & reviewer preview (DOMAIN_INTEGRATION_PLAN 
       },
     );
 
-    expect(ctx.returnTarget).toEqual(RETURN_TARGETS.work);
     expect(ctx.isReviewerPreview).toBe(true);
     expect(ctx.labOverride).toBe(true);
     expect(ctx.telemetryDryRun).toBe(true);
