@@ -1,6 +1,6 @@
 # `tnyh0330.com` × `ow-pro-cards` 域名接入与边缘架构执行手册（ADR-001 · 路线 B1）
 
-> **状态**：**已拍板锁定（Approved · 2026-12-06）｜迁移瘫痪风险终审：`CONDITIONAL-GO`（已合并真实故障复盘与现网仿真 9 项硬补丁 `P1–P9`）**  
+> **状态**：**已全部落地验收（Completed · 2026-12-09）｜原方案定案于 2026-12-06（含 `P1–P9` 补丁）；Stage 1–3 与 Step 5 删旧 Zone / 精准 HTTP-01 换证均已闭环，`--stage=post/cert/ow/ah` 独立验收 `12/12 PASS, 0 SKIP`**  
 > **适用范围**：将《守望先锋》全球职业选手球星卡模拟器与行为心理学实验应用（`ow-pro-cards`）接入个人作品集主域名 `tnyh0330.com` 体系，彻底规避外链 `*.workers.dev` 割裂感，同时保持主站（`AH` / Netlify Legacy Free）零改动、$0/月成本与全套硬隐私/安全红线。  
 > **前置总纲**：[`ARCHITECTURE_PLAN.md`](./ARCHITECTURE_PLAN.md) ｜ **底层核验底稿**：[`03-cf-telemetry-privacy.md`](./drafts/03-cf-telemetry-privacy.md)、[`04-verification-audit.md`](./drafts/04-verification-audit.md) ｜ **一键只读探针**：[`../scripts/check-infra-health.mjs`](../scripts/check-infra-health.mjs)
 
@@ -42,8 +42,8 @@ flowchart LR
 
     DNS_ROOT -->|"直连真实访客 IP"| NET
     W_CD -->|"Universal SSL · 0 第三方"| ASSETS
-    W_CD -->|"run_worker_first: ['/api/*']"| API
-    BRIEF <-->|"Same-Site Cross-Origin · 同标签跳转 + ?from=work/lab + hqh 返航"| W_CD
+    W_CD -->|"run_worker_first: false · /api/* 进 Worker"| API
+    BRIEF -->|"Same-Site Cross-Origin · 同标签跳转 + ?from=work/lab"| W_CD
 ```
 
 ### 1.2 三层域名信息架构契约（与主站 `AH/PRODUCT.md` 对齐）
@@ -228,8 +228,10 @@ flowchart LR
     // compat >= 2025-04-01 下，边缘静态层仅对 Sec-Fetch-Mode: navigate 回落 index.html（0 Worker 配额且生效 _headers）；
     // 缺失旧 chunk (/assets/*.js) 与非导航扫描直接边缘返真 404，绝不扣减 100k/日 Worker 免费额度
     "not_found_handling": "single-page-application",
-    // 仅 /api/* 先走 Worker；严禁设为 true 或放入 "/"
-    "run_worker_first": ["/api/*"]
+    // 生产实装演进：刻意采用 false（替代原草案数组写法 ["/api/*"]），防止触发 Cloudflare workers-shared
+    // has_static_routing=true 而绕过 Sec-Fetch-Mode: navigate 门禁；保证静态资源与导航直出（0 配额），
+    // 非导航缺失分片（如 /assets/old.js）与 /api/* 均进入 Worker，缺失分片返回真 404（no-store）
+    "run_worker_first": false
   },
 
   "d1_databases": [
@@ -294,7 +296,7 @@ flowchart LR
 
 Cloudflare 官方明确规定：**`public/_headers` 仅对静态资产层直接命中的响应生效，不会自动作用于 Worker 脚本自行构造或经 `env.ASSETS.fetch()` 转出的响应**。因此 `src/worker/index.ts` 必须强制满足：
 
-1. **统一 `withSecurityHeaders(response)` 中间件**：对全部 `/api/v1/*` 响应（含 `204` / `400` / `403` / `429`）显式写入：
+1. **统一 `withSecurityHeaders(response)` 中间件**：对全部 `/api/v1/*` 响应（含 `202` / `400` / `403` / `429` / `503`；原草案写 `204`，生产实装为 `202 Accepted`）显式写入：
    - `Strict-Transport-Security: max-age=31536000`
    - `X-Content-Type-Options: nosniff`
    - `X-Frame-Options: DENY`
@@ -321,7 +323,12 @@ Cloudflare 官方明确规定：**`public/_headers` 仅对静态资产层直接�
 
 ## 四、作品集零割裂返航与评审预览契约（含红队补丁）
 
-本节锁定主站（`tnyh0330.com`）与子域应用（`ow-cards.tnyh0330.com`）之间的双向交互契约，确保跨源隔离的同时消除「外链出去再链回来」的体验断层。
+> **2026-12-09 生产实现演进说明（相对原 ADR 草案）**：
+> - **品牌与多语言**：应用已更名为 **《加时纪 OVERTIME》** 并上线中/英/西三语（commit `0bf11bb`）。
+> - **移除应用内 `hqh` 返航链**：按用户 2026-12-09 明确决策，OW 应用内（顶栏与页脚）不再放置任何指向主站 `tnyh0330.com` 的返航链接（由 `apps/web/test/ui.test.ts` 静态断言守护零主站外链）；主站 `/projects/ow-cards/` 与 `/lab` 同标签单向直达、History 栈克制（浏览器原生 Back 无断层）、`?from=`/`?preview=reviewer` 即时 `replaceState` 剥离及评审只读 `telemetryDryRun` 完整保留。
+> - **OG 预览图**：当前 `<meta property="og:image">` 为自托管矢量图 `https://ow-cards.tnyh0330.com/og-card.svg`（非原草案的 `/og-cover.png`）。
+
+本节保留原 ADR 双向交互与防污染设计基线，生产落地状态以上述演进说明与第五节验收记录为准。
 
 ### 4.1 双向入口与同标签跳转规约
 
@@ -412,32 +419,42 @@ export function consumeEntryParams(loc: Location, hist: History): EntryContext {
 > `AH` 私有仓库已绑定 Netlify GitHub App，`push main` 会立即触发 `tnyh0330.com` 生产发布；若倒序发布，主站 `/projects/ow-cards/` 与 `/lab` 将立即向公网暴露 `NXDOMAIN` 死链。  
 > 全流程配套零外部依赖只读探针 [`../scripts/check-infra-health.mjs`](../scripts/check-infra-health.mjs)（`A1–A10` 客观断言，任一失败非 0 退出，绝不读取凭据或输出 TXT 明文）。
 
-### Stage 1：DNS 迁至 Cloudflare Free Zone 并安全拆雷（48–72h 热备窗）
+### Stage 1：DNS 迁至 Cloudflare Free Zone 并安全拆雷（48–72h 热备窗）— ✅ 已全部完成（2026-12-07 ～ 2026-12-09）
 
-- [ ] **切换前基线（0 风险）**：备份 Netlify DNS Web UI 全部记录并取出精确 `<sitename>.netlify.app`，跑通：
+- [x] **切换前基线（0 风险）**：已备份 Netlify DNS Web UI 全部记录并取出精确 `<sitename>.netlify.app`，跑通：
   `node scripts/check-infra-health.mjs --stage=pre --netlify-app=<sitename>.netlify.app`（`A1` + `A2` 全绿）。
-- [ ] **CF 预录与换 NS 前硬闸口（`P1` + `P2`）**：清空 CF Quick Scan `A`/`AAAA`、录入灰云 `@`/`www`/`TXT`、锁 `Full (Strict)`、零 `CAA`、关 Zone HSTS，**换 NS 前必过**：
+- [x] **CF 预录与换 NS 前硬闸口（`P1` + `P2`）**：已清空 CF Quick Scan `A`/`AAAA`、录入灰云 `@`/`www`/`TXT`、锁 Custom `Full (strict)`（关闭 Automatic 模式）并将 Edge Certificates `Minimum TLS Version` 升至 `TLS 1.2`、零 `CAA`、关 Zone HSTS，换 NS 前跑通：
   `node scripts/check-infra-health.mjs --stage=cf-pre --cf-ns=<cf-ns1> --netlify-app=<sitename>.netlify.app`（`A2` + `A3` 全绿）。
-- [ ] **Name.com 换 NS 与热备期（`P3` + `P4`）**：删光全部 4 条 `nsone.net` 仅填 2 条 CF NS，跑通 `node scripts/check-infra-health.mjs --stage=cutover --cf-ns=<cf-ns1>`（`A4` 全绿）；**48–72h 内严禁删 Netlify DNS Zone**。
-- [ ] **满 48–72h 收尾与证书拆雷（`P4` + `P5`）**：跑通 `node scripts/check-infra-health.mjs --stage=post`（`A5` + `A6` 全绿）→ 仅在 Netlify Team **Domains → Danger Zone → `Delete DNS zone`**（绝不碰 Site `Remove domain`）→ Verify DNS 并最多点 1 次 `Renew certificate` → 跑 `node scripts/check-infra-health.mjs --stage=cert`（`A7`）；若因距 `2027-01-23` 超出 10 天续期窗尚未换发，**严禁连点**并设置 **`2027-01-14` 强制复检闹钟**。
+- [x] **Name.com 换 NS 与热备期（`P3` + `P4`）**：2026-12-07 删光全部 4 条 `nsone.net` 仅填 2 条 CF NS（`lisa/troy.ns.cloudflare.com`），跑通 `--stage=cutover`（`A4` 全绿），并严格保持 48–72h 双边热备窗。
+- [x] **满 48–72h 收尾与证书拆雷（`P4` + `P5`）**：2026-12-09 15:32 EST 于 Netlify Team **Domains → Danger Zone → `Delete DNS zone`** 删除旧 Netlify DNS Zone（未触碰 Site `Remove domain`，`dig @dns1..4.p09.nsone.net SOA` 全返 `REFUSED`），单次点击 `Renew certificate` **当场换发精确 HTTP-01 双域名证**（`SAN: tnyh0330.com, www.tnyh0330.com`，无 `*.tnyh0330.com`，`notAfter=2027-03-09 19:33:33 GMT`，8/8 边缘节点同步，原 `2027-01-23` 泛域名证风险归零）；`--stage=post`（3/3）与 `--stage=cert`（1/1）全绿。
 
-### Stage 2：部署 `ow-cards.tnyh0330.com` 并全量过线硬门禁（`P7` + `P8` + `P9`）
+### Stage 2：部署 `ow-cards.tnyh0330.com` 并全量过线硬门禁（`P7` + `P8` + `P9`）— ✅ 已全部完成（2026-12-08 ～ 2026-12-09）
 
-> 本地立项开发、10 万次蒙特卡洛 CI 与 Playwright 验收可与 Stage 1 并行；实际 `wrangler deploy` 只需等 Stage 1 中 CF Zone 变 Active（无需等满 72h 删旧 Zone）。
+> 本地立项开发、10 万次蒙特卡洛 CI 与 Playwright 验收已与 Stage 1 并行完成；2026-12-08/09 上线生产，2026-12-09 更名《加时纪 OVERTIME》并上线中/英/西三语（`0bf11bb`）。
 
-- [ ] 确认未提前手建 `ow-cards` DNS 记录；创建 D1 数据库并执行幂等迁移（`IF NOT EXISTS`、无 `AUTOINCREMENT` + `WITHOUT ROWID`），完成 `wrangler deploy`（`workers_dev: false`、`preview_urls: false`、`custom_domain: true`），等待 1–15 分钟边缘证书生效。
-- [ ] **一键自动化门禁（`A8` + `A9` 全绿）**：
-  `node scripts/check-infra-health.mjs --stage=ow --workers-dev=ow-pro-cards.<account>.workers.dev`
-  （自动覆盖：HTTP→HTTPS 跳转、`/` 与 `/honors/lab` 200 + 硬 `CSP: 'self'` + 无 `includeSubDomains` HSTS、缺失 `/assets/*.js` 真 404、`*.workers.dev` 影子站禁用、伪造跨源 `Origin` 打 `/api/v1/events` 返 `403`）。
-- [ ] **客户端隐私与评审预览验真（Playwright / DevTools）**：
-  - 首屏及全功能流中外部域名请求数 `=== 0`、Cookie `=== 0`、遥测 `localStorage` 写入 `=== 0 B`、控制台报错 `=== 0`；
-  - 正常模式下 `POST /api/v1/events` 同源返回 `204 No Content` 且无 `OPTIONS` 预检，响应带 `Cache-Control: no-store` 与安全头；
-  - 访问 `https://ow-cards.tnyh0330.com/honors/lab?from=work&preview=reviewer`，验证地址栏立即剥离查询参数、`‹ hqh` 指向 `https://tnyh0330.com/projects/ow-cards/`、且默认不向 `/api/v1/events` 发出真实 D1 写入。
+- [x] 未提前手建 `ow-cards` DNS 记录；已创建 D1 数据库 `ow-telemetry-prod` 并完成幂等迁移（`IF NOT EXISTS`、无 `AUTOINCREMENT`、`session_summaries WITHOUT ROWID`、`EXPLAIN QUERY PLAN` 走索引），完成 `wrangler deploy`（`workers_dev: false`、`preview_urls: false`、`custom_domain: true`），边缘证书生效。
+- [x] **一键自动化门禁（`A8` + `A9` 全绿，5/5 PASS, 0 SKIP）**：
+  `node scripts/check-infra-health.mjs --stage=ow --workers-dev=<shadow-hostname>.workers.dev`
+  （实测全部通过：HTTP 301→HTTPS、`/` 与 `/honors/lab` 200 + 硬 `CSP: 'self'` + 无 `includeSubDomains` HSTS、缺失 `/assets/*.js` 真 404、`*.workers.dev` 影子站禁用、伪造跨源 `Origin` 打 `/api/v1/events` 返 `403`；另独立验证 `--tlsv1.1` 拒连、`--tlsv1.2` 返回 200）。
+- [x] **客户端隐私与评审预览验真**：
+  - 首屏及全功能流外部域名请求数 `=== 0`、Cookie `=== 0`、遥测 `localStorage` 写入 `=== 0 B`、控制台报错 `=== 0`；
+  - 正常模式下 `POST /api/v1/events` 同源返回 **`202 Accepted`**（实装差异见下，非原草案 `204`），无 `OPTIONS` 预检，响应带 `Cache-Control: no-store` 与全套安全头；
+  - 访问 `https://ow-cards.tnyh0330.com/honors/lab?from=work&preview=reviewer`，验证地址栏立即剥离查询参数且默认进入只读 `telemetryDryRun`（不向 `/api/v1/events` 发出真实 D1 写入）；应用内 `hqh` 返航链已按用户决策移除。
 
-### Stage 3：推送主站 `AH` `main` 上线活链并全链路回归
+### Stage 3：推送主站 `AH` `main` 上线活链并全链路回归 — ✅ 已全部完成（2026-12-08 ～ 2026-12-09）
 
-- [ ] 仅在 Stage 1（至少 CF Active + `cutover` 绿）与 Stage 2（`--stage=ow` 全绿）完成后，本地复跑 `AH` `node scripts/build-site.mjs && node --test scripts/*.test.mjs` 全通过，再提交并推送 `AH` `main` 触发 Netlify 生产部署。
-- [ ] **一键线上活链门禁（`A10` 全绿）**：
+- [x] 在 Stage 1 与 Stage 2 全绿后，通过 `AH` 构建与测试并推送 `main` 触发 Netlify 生产部署。
+- [x] **一键线上活链门禁（`A10` 全绿，3/3 PASS）**：
   `node scripts/check-infra-health.mjs --stage=ah`
-  （自动验证冷访问 `/work` 200 非 404、`/projects/ow-cards/` 200 且无 `noindex` 无 `target="_blank"`、`/lab` 与展签页全部 `ow-cards.tnyh0330.com` 入口链接 `200` 闭环）。
-- [ ] 人工走查从 `/work` → `/projects/ow-cards/` → `ow-cards.tnyh0330.com`（主 CTA 与评审 CTA）→ 点击 `‹ hqh` 与浏览器 Back，确认零 404、零新标签孤岛、零黑闪。
+  （验证冷访问 `/work` 200、`/projects/ow-cards/` 200 可索引双同标签 CTA 零 `target="_blank"`、`/lab` 与展签页全部 `ow-cards.tnyh0330.com` 入口链接 `200` 闭环）。
+- [x] 线上全链路走查 `/work` → `/projects/ow-cards/` → `ow-cards.tnyh0330.com`（主 CTA 与评审 CTA）及浏览器原生 Back，确认零 404、零新标签孤岛、零黑闪。
+
+---
+
+### 五.1 结案验收汇总与已确认实现演进（2026-12-09）
+
+- **全量探针总账**：`--stage=post`（3/3）+ `--stage=cert`（1/1）+ `--stage=ow`（5/5）+ `--stage=ah`（3/3）= **`12/12 PASS, 0 FAIL, 0 SKIP`**；Cloudflare Zone 已锁定 **Custom `Full (strict)`** + **Minimum TLS `1.2`**；Netlify 现网证书为精确 HTTP-01 双域名证（`tnyh0330.com` + `www.tnyh0330.com`，`notAfter=2027-03-09`）。
+- **已确认的 3 处实现演进 / 差异（对照 2026-12-06 原 ADR 草案）**：
+  1. **`wrangler.jsonc` 采用 `run_worker_first: false`**：刻意替代原草案的 `["/api/*"]` 数组写法，避免触发 Cloudflare `workers-shared` `has_static_routing=true` 绕过 `Sec-Fetch-Mode: navigate` 门禁，从而确保缺失非导航静态分片（如 `/assets/old.js`）落入 Worker 返回真 `404`（`no-store`）而非 `200 index.html`。
+  2. **`POST /api/v1/events`（与 `/api/v1/feedback`）实际返回 `202 Accepted`**：返回 `202` + JSON 确认体（`{"ok":true,"accepted":N}`）而非原草案的 `204 No Content`，保持零 `OPTIONS` 预检、`Cache-Control: no-store` 与全套安全头。
+  3. **2026-12-09 品牌改版与交互边界调整**：更名为 **《加时纪 OVERTIME》** 并上线中/英/西三语（`0bf11bb`）；按用户明确决策移除应用内全部 `hqh` 返航链（零主站外链由单测守护，保留 `?from=`/`?preview=reviewer` 即时剥离与只读评审模式）；当前 `og:image` 使用自托管 `/og-card.svg`（非原草案 `/og-cover.png`）。

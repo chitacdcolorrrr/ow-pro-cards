@@ -570,15 +570,6 @@ async function run() {
   assert(!/https?:\/\/(?!www\.w3\.org\/2000\/svg)|<image\b|@font-face/i.test(patternsSource), "card-patterns.ts contains forbidden external asset reference");
 
   const brandSource = fs.readFileSync(BRAND_ICONS_PATH, "utf8");
-  const hqhMatch = brandSource.match(/export const HQH_RETURN_MARK_SVG = ("[\s\S]*?") as const;/);
-  assert(Boolean(hqhMatch), "HQH_RETURN_MARK_SVG not found in brand-icons.ts");
-  let hqhBytes = -1;
-  if (hqhMatch) {
-    const hqhSvg = JSON.parse(hqhMatch[1]);
-    hqhBytes = Buffer.byteLength(hqhSvg, "utf8");
-    assert(hqhBytes > 0 && hqhBytes < 600, `HQH_RETURN_MARK_SVG is ${hqhBytes} B (must be < 600 B)`);
-    assert(!/font-family|@font-face|<image\b/i.test(hqhSvg), "HQH_RETURN_MARK_SVG must not depend on fonts or images");
-  }
   for (const role of ROLES) {
     assert(brandSource.includes(`"${role}":`), `brand-icons.ts missing role icon ${role}`);
   }
@@ -603,7 +594,7 @@ async function run() {
   console.log(`[verify-catalog] Checks: ${checks} | Failures: ${failures.length}`);
   console.log(`  Total cards: ${cards.length} (UR=${urCards.length}, Curated=${cards.filter((c) => c.ratingSource === "curated").length}, Career=${cards.filter((c) => c.edition === "CAREER").length})`);
   console.log(`  Synergies: ${synergies.length} (0 broken links)`);
-  console.log(`  Brotli sizes: catalog-v1.json=${catalogBr} B (${(catalogBr / 1024).toFixed(2)} KB <= 20 KB) | 24 SVG=${svgOnlyBr} B (${(svgOnlyBr / 1024).toFixed(2)} KB <= 18 KB) | card-patterns.ts=${patternsBr} B | hqh SVG=${hqhBytes} B (< 600 B)`);
+  console.log(`  Brotli sizes: catalog-v1.json=${catalogBr} B (${(catalogBr / 1024).toFixed(2)} KB <= 20 KB) | 24 SVG=${svgOnlyBr} B (${(svgOnlyBr / 1024).toFixed(2)} KB <= 18 KB) | card-patterns.ts=${patternsBr} B`);
   console.log(`  i18n sidecars: ${sidecarBrReport.join(" | ")}`);
   console.log(`  Core decode interop: ${coreDecodeStatus}`);
   console.log(`  Pool depth & urPoolPolicy matrix:`);

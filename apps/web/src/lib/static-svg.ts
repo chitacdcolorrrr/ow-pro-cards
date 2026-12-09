@@ -1,6 +1,6 @@
 /**
  * Safe static SVG mounter for compile-time generated SVG constants
- * (HQH_RETURN_MARK_SVG and the 24 prebaked card patterns).
+ * (the 24 prebaked card patterns).
  * Uses XML DOMParser + cloneNode with a bounded template cache (<= 32 entries)
  * instead of raw HTML string injection.
  */
