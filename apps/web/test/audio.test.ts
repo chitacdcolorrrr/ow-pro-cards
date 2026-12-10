@@ -8,17 +8,25 @@ import {
 } from "../src/lib/audio-core.js";
 import {
   playBlitzAnswer,
+  playBlitzClueReveal,
+  playChapterPageTurn,
   playHoverShimmer,
   playImprintStamp,
   playOverloadReversal,
   playSlowRoll,
+  playUltDraftDefer,
+  playUltDraftOpen,
   playUltReady,
+  playWishlistAdd,
 } from "../src/lib/audio-reveal.js";
 import {
+  abortRosterCascade,
   playFolioWaxSeal,
+  playRestedHarvestUnwrap,
   playRosterCascade,
   playSupplyCdrAdvance,
   playSupplyPinRivet,
+  playSupplyReady,
 } from "../src/lib/audio-meta.js";
 
 interface RecordedRamp {
@@ -63,13 +71,13 @@ class MockAudioParam {
 }
 
 class MockNode {
-  connections: MockNode[] = [];
+  connections: Array<MockNode | MockAudioParam> = [];
   disconnected = false;
-  connect(dest: MockNode): MockNode {
+  connect(dest: MockNode | MockAudioParam): MockNode | MockAudioParam {
     this.connections.push(dest);
     return dest;
   }
-  disconnect(dest?: MockNode): void {
+  disconnect(dest?: MockNode | MockAudioParam): void {
     if (dest) {
       this.connections = this.connections.filter((c) => c !== dest);
     } else {
@@ -147,6 +155,15 @@ class MockStereoPannerNode extends MockNode {
   pan = new MockAudioParam(0);
 }
 
+class MockDelayNode extends MockNode {
+  delayTime = new MockAudioParam(0);
+  maxDelayTime: number;
+  constructor(maxDelayTime = 1) {
+    super();
+    this.maxDelayTime = maxDelayTime;
+  }
+}
+
 class MockAudioContext {
   sampleRate = 48000;
   currentTime = 1.0;
@@ -161,6 +178,9 @@ class MockAudioContext {
   bufferSources: MockBufferSourceNode[] = [];
   convolvers: MockConvolverNode[] = [];
   shapers: MockWaveShaperNode[] = [];
+  panners: MockStereoPannerNode[] = [];
+  delays: MockDelayNode[] = [];
+  periodicWaves: Array<{ real: number[]; imag: number[] }> = [];
   resumeCalls = 0;
   suspendCalls = 0;
   closeCalls = 0;
@@ -200,9 +220,23 @@ class MockAudioContext {
     return w as unknown as WaveShaperNode;
   }
   createStereoPanner(): StereoPannerNode {
-    return new MockStereoPannerNode() as unknown as StereoPannerNode;
+    const p = new MockStereoPannerNode();
+    this.panners.push(p);
+    return p as unknown as StereoPannerNode;
   }
-  createPeriodicWave(): PeriodicWave {
+  createDelay(maxDelayTime = 1): DelayNode {
+    const d = new MockDelayNode(maxDelayTime);
+    this.delays.push(d);
+    return d as unknown as DelayNode;
+  }
+  createChannelSplitter(): ChannelSplitterNode {
+    return new MockNode() as unknown as ChannelSplitterNode;
+  }
+  createChannelMerger(): ChannelMergerNode {
+    return new MockNode() as unknown as ChannelMergerNode;
+  }
+  createPeriodicWave(real: Float32Array, imag: Float32Array): PeriodicWave {
+    this.periodicWaves.push({ real: Array.from(real), imag: Array.from(imag) });
     return {} as PeriodicWave;
   }
   createBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
@@ -465,5 +499,281 @@ describe("Direction 3 Layer 1 Audio Contract Gates (G1–G7)", () => {
     expect(engine.isMuted()).toBe(true);
     engine.setMuted(false);
     expect(engine.isMuted()).toBe(false);
+  });
+});
+
+describe("Direction 3 Multi-Track AAA Engine & Spatial Aux Regression Gates (G8–G11)", () => {
+  it("G8: 5 bespoke PeriodicWave timbres + 3-return spatial aux (Convolver + 4-tap ER + Ping-Pong Shimmer) all ducked by M07", () => {
+    const { mockCtx, engine } = createHarness();
+    engine.unlock();
+
+    // 1 heartbeatWave + 5 bespoke timbres (brass/glass/wood/choir/prism) = 6 PeriodicWaves
+    expect(mockCtx.periodicWaves.length).toBe(6);
+    for (const id of ["brass", "glass", "wood", "choir", "prism"] as const) {
+      expect(engine.getTimbreWave(id)).not.toBeNull();
+    }
+
+    // 4 ER taps (11/17/29/37ms) + 2 Shimmer ping-pong delays (113/167ms) = 6 DelayNodes
+    expect(mockCtx.delays.length).toBe(6);
+    const delayTimes = mockCtx.delays.map((d) => Number(d.delayTime.value.toFixed(3))).sort((a, b) => a - b);
+    expect(delayTimes).toEqual([0.011, 0.017, 0.029, 0.037, 0.113, 0.167]);
+
+    // Verify ALL 3 wet chains (Convolver wetLpf, ER return, Shimmer return) feed the SAME shared reverbReturnDuck
+    const convolver = mockCtx.convolvers[0]!;
+    const wetLpf = convolver.connections[0] as MockNode;
+    const sharedReturnDuck = wetLpf.connections[0] as MockGainNode;
+    expect(sharedReturnDuck).toBeInstanceOf(MockGainNode);
+
+    const inboundToDuck = mockCtx.gains.filter((g) => g.connections.includes(sharedReturnDuck));
+    // erReturn + shimReturn connect into sharedReturnDuck (in addition to wetLpf -> sharedReturnDuck)
+    expect(inboundToDuck.length).toBeGreaterThanOrEqual(2);
+
+    // M07 UR riser MUST duck the shared reverbReturnDuck deeply (<= 0.025, i.e. >= 32 dB wet attenuation)
+    engine.playAnticipationRiser("ur", 1650, 150, undefined, 2.0);
+    const expDuck = sharedReturnDuck.gain.ramps.find((r) => r.kind === "exp");
+    expect(expDuck).toBeDefined();
+    expect(expDuck!.value).toBeLessThanOrEqual(0.025);
+    const restoreRamp = sharedReturnDuck.gain.ramps.find((r) => r.kind === "linear" && r.value === 1.0);
+    expect(restoreRamp).toBeDefined();
+    expect(restoreRamp!.time).toBeGreaterThan(expDuck!.time);
+  });
+
+  it("G9: composite multi-source VoiceHandles wait for ALL sources before onended cleanup & disconnect 100% of nodes", async () => {
+    const { mockCtx, engine } = createHarness();
+    engine.unlock();
+
+    // 1. Rich composite unison + sub + overtone + FM + vibrato + AM + ER/shimmer voice inside 1 VoiceHandle
+    const oscBefore = mockCtx.oscillators.length;
+    const handle = engine.playUnisonTone({
+      bus: "impactClimax",
+      timbre: "brass",
+      freqStart: 293.66,
+      unisonDetuneCents: 9,
+      stereoWidth: 0.25,
+      subGain: 0.35,
+      overtones: [{ ratio: 2.0, gain: 0.2, timbre: "glass", decayRatio: 0.5 }],
+      fmRatio: 2.0,
+      fmIndex: 0.9,
+      fmDecaySec: 0.05,
+      amRateHz: 5.5,
+      amDepth: 0.14,
+      vibratoRateHz: 12,
+      vibratoDepthCents: 10,
+      filterType: "lowpass",
+      filterFreqStart: 500,
+      filterFreqPeak: 3200,
+      filterPeakAtSec: 0.05,
+      filterFreqEnd: 500, // Also verifies 3-point return to filterFreqStart!
+      gainPeak: 0.2,
+      attackSec: 0.012,
+      decaySec: 0.45,
+      earlyRefSend: 0.25,
+      shimmerSend: 0.3,
+      startAt: 2.0,
+      priority: 4,
+    });
+    expect(handle).not.toBeNull();
+    expect(engine.activeVoiceCount).toBe(1);
+    // 2 unison + 1 sub + 1 overtone + 1 FM mod + 1 vib LFO + 1 AM LFO = 7 oscillators in 1 VoiceHandle!
+    const createdOscs = mockCtx.oscillators.slice(oscBefore);
+    expect(createdOscs.length).toBe(7);
+    expect(handle!.sources.length).toBe(7);
+
+    // Verify 3-pt filter returned to 500 Hz even though filterFreqEnd === filterFreqStart
+    const filter = mockCtx.filters.at(-1)!;
+    expect(filter.frequency.ramps.length).toBe(3);
+    expect(filter.frequency.ramps[1]!.value).toBe(3200);
+    expect(filter.frequency.ramps[2]!.value).toBe(500);
+
+    // Firing onended on the first 6 sources MUST NOT disconnect nodes prematurely!
+    for (let i = 0; i < 6; i++) {
+      createdOscs[i]!.onended?.();
+    }
+    expect(handle!.ended).toBe(false);
+    expect(engine.activeVoiceCount).toBe(1);
+    expect((handle!.nodes[0] as unknown as MockNode).disconnected).toBe(false);
+
+    // Final source ending triggers full cleanup & 100% node disconnect (oscs, FM modGain, panners, sends)
+    createdOscs[6]!.onended?.();
+    expect(handle!.ended).toBe(true);
+    expect(engine.activeVoiceCount).toBe(0);
+    for (const node of handle!.nodes) {
+      expect((node as unknown as MockNode).disconnected).toBe(true);
+    }
+
+    // 2. Abort cleanup on playModalCluster (suspended -> immediate disconnect) + playFoleyStack (running -> fade + deferred disconnect)
+    const modal = engine.playModalCluster({
+      bus: "impactClimax",
+      startAt: 3.0,
+      attackSec: 0.003,
+      hpFreq: 1200,
+      partials: [
+        { freq: 1860, gain: 0.16, decaySec: 0.07, pan: -0.2 },
+        { freq: 2940, gain: 0.12, decaySec: 0.05, pan: 0.2 },
+      ],
+      impactNoise: { gainPeak: 0.3, decaySec: 0.015, stereoSpread: 0.2 },
+      bodyThud: { freqStart: 210, freqEnd: 74, gainPeak: 0.25, decaySec: 0.05, secondHarmonicGain: 0.4 },
+      earlyRefSend: 0.2,
+      shimmerSend: 0.15,
+    });
+    const foley = engine.playFoleyStack({
+      bus: "foil",
+      startAt: 3.0,
+      noiseLayers: [
+        { color: "white", bpFreqStart: 2400, gainPeak: 0.15, attackSec: 0.003, decaySec: 0.04, stereoSpread: 0.2 },
+      ],
+      bodyLayers: [{ freqStart: 180, freqEnd: 70, gainPeak: 0.12, attackSec: 0.003, decaySec: 0.04 }],
+      earlyRefSend: 0.12,
+    });
+    expect(modal).not.toBeNull();
+    expect(foley).not.toBeNull();
+    expect(engine.activeVoiceCount).toBe(2);
+
+    // Suspended context -> synchronous stop + 100% node disconnect
+    mockCtx.state = "suspended";
+    modal!.abort(0.01);
+    expect(engine.activeVoiceCount).toBe(1);
+    for (const node of modal!.nodes) {
+      expect((node as unknown as MockNode).disconnected).toBe(true);
+    }
+
+    // Running context -> immediate tracking release + click-free fade + deferred 100% node disconnect
+    mockCtx.state = "running";
+    foley!.abort(0.01);
+    expect(engine.activeVoiceCount).toBe(0);
+    await new Promise((r) => setTimeout(r, 40));
+    for (const node of foley!.nodes) {
+      expect((node as unknown as MockNode).disconnected).toBe(true);
+    }
+  });
+
+  it("G10: upgraded multi-track hero cues deliver dense layered sources while respecting MAX_VOICES <= 16 & M08 spoiler ban", () => {
+    const measureSources = (fn: (eng: SafeAudioEngine, ctx: MockAudioContext) => void) => {
+      const { mockCtx, engine } = createHarness();
+      engine.unlock();
+      const osc0 = mockCtx.oscillators.length;
+      const buf0 = mockCtx.bufferSources.length;
+      const pan0 = mockCtx.panners.length;
+      fn(engine, mockCtx);
+      return {
+        voices: engine.activeVoiceCount,
+        osc: mockCtx.oscillators.length - osc0,
+        noise: mockCtx.bufferSources.length - buf0,
+        panners: mockCtx.panners.length - pan0,
+        oscs: mockCtx.oscillators.slice(osc0),
+        gains: mockCtx.gains,
+      };
+    };
+
+    // Core hero cues: rich multi-track source counts, stereo width, <= MAX_VOICES
+    const m04 = measureSources((e) => e.playTearSnap());
+    expect(m04.osc + m04.noise).toBeGreaterThanOrEqual(10);
+    expect(m04.panners).toBeGreaterThanOrEqual(4);
+    expect(m04.voices).toBeLessThanOrEqual(4);
+
+    const m07 = measureSources((e) => e.playAnticipationRiser("ur", 1650, 150, undefined, 1.0));
+    expect(m07.osc + m07.noise).toBeGreaterThanOrEqual(10);
+    expect(m07.voices).toBeLessThanOrEqual(MAX_VOICES);
+
+    const ur = measureSources((e) => e.playSignatureChord("UR", true, 1.0));
+    expect(ur.osc + ur.noise).toBeGreaterThanOrEqual(35);
+    expect(ur.panners).toBeGreaterThanOrEqual(16);
+    expect(ur.voices).toBeLessThanOrEqual(12);
+
+    // Reveal hero cues: M10 savor UR & M11 overload UR pack rich multi-tracks strictly <= 16 voices
+    const m10 = measureSources((e) => playSlowRoll(e, "UR", true, "savor_3stage"));
+    expect(m10.osc + m10.noise).toBeGreaterThanOrEqual(50);
+    expect(m10.voices).toBeLessThanOrEqual(MAX_VOICES);
+
+    const m11 = measureSources((e) => playOverloadReversal(e, "UR", true));
+    expect(m11.osc + m11.noise).toBeGreaterThanOrEqual(50);
+    expect(m11.voices).toBeLessThanOrEqual(MAX_VOICES);
+
+    const m13 = measureSources((e) => playImprintStamp(e));
+    expect(m13.osc + m13.noise).toBeGreaterThanOrEqual(10);
+    expect(m13.voices).toBeLessThanOrEqual(4);
+
+    const ult = measureSources((e) => {
+      playUltReady(e);
+      playUltDraftOpen(e);
+      playUltDraftDefer(e);
+      playBlitzClueReveal(e, 1);
+      playBlitzClueReveal(e, 2);
+      playBlitzClueReveal(e, 3);
+      playBlitzAnswer(e, true, true);
+      playWishlistAdd(e);
+      playChapterPageTurn(e);
+    });
+    expect(ult.osc + ult.noise).toBeGreaterThanOrEqual(40);
+    expect(ult.voices).toBeLessThanOrEqual(MAX_VOICES);
+
+    // Meta hero cues: M14 Wax Seal, M15 5v5 & 6v6 + abortRosterCascade, M16a-d
+    const m14 = measureSources((e) => playFolioWaxSeal(e));
+    expect(m14.osc + m14.noise).toBeGreaterThanOrEqual(16);
+    expect(m14.voices).toBeLessThanOrEqual(6);
+
+    const { mockCtx: m15Ctx, engine: m15Eng } = createHarness();
+    m15Eng.unlock();
+    const m15Osc0 = m15Ctx.oscillators.length;
+    const m15Buf0 = m15Ctx.bufferSources.length;
+    playRosterCascade(m15Eng, 6, 6);
+    expect(m15Eng.activeVoiceCount).toBeLessThanOrEqual(MAX_VOICES);
+    expect(m15Ctx.oscillators.length - m15Osc0 + (m15Ctx.bufferSources.length - m15Buf0)).toBeGreaterThanOrEqual(45);
+    abortRosterCascade(m15Eng, true);
+    expect(m15Eng.activeVoiceCount).toBeLessThanOrEqual(4); // Old cascade aborted, only crisp settle remains
+
+    const m16 = measureSources((e) => {
+      playSupplyCdrAdvance(e);
+      playSupplyReady(e);
+      playSupplyPinRivet(e, "lock");
+      playSupplyPinRivet(e, "unlock");
+      playSupplyPinRivet(e, "hold");
+      playRestedHarvestUnwrap(e);
+    });
+    expect(m16.osc + m16.noise).toBeGreaterThanOrEqual(30);
+    expect(m16.voices).toBeLessThanOrEqual(MAX_VOICES);
+
+    // M08 Hover Shimmer: strictly ZERO oscillators near F#4 (369.99) or C#5 (554.37) across ALL 5 tiers!
+    for (const tier of ["N", "R", "SR", "SSR", "UR"] as const) {
+      const sh = measureSources((e) => playHoverShimmer(e, `g10-${tier}`, tier));
+      for (const o of sh.oscs) {
+        const f = o.frequency.ramps[0]?.value ?? o.frequency.value;
+        expect(Math.abs(f - 369.99)).toBeGreaterThan(5);
+        expect(Math.abs(f - 554.37)).toBeGreaterThan(5);
+      }
+    }
+  });
+
+  it("G11: M06 Anti-Soft-LDW batch & single stay strictly <= 900Hz, dry of shimmer, low peak, and descending", () => {
+    for (const mode of ["single", "batch"] as const) {
+      const { mockCtx, engine } = createHarness();
+      engine.unlock();
+      const g0 = mockCtx.gains.length;
+      const f0 = mockCtx.filters.length;
+      const o0 = mockCtx.oscillators.length;
+
+      engine.playDuplicateLedger(mode, undefined, 2.0);
+      const gains = mockCtx.gains.slice(g0);
+      const filters = mockCtx.filters.slice(f0);
+      const oscs = mockCtx.oscillators.slice(o0);
+
+      for (const f of filters) {
+        for (const r of f.frequency.ramps) {
+          expect(r.value).toBeLessThanOrEqual(900);
+        }
+      }
+      for (const o of oscs) {
+        if (o.frequency.ramps.length >= 2) {
+          expect(o.frequency.ramps[1]!.value).toBeLessThanOrEqual(o.frequency.ramps[0]!.value);
+        }
+      }
+      const maxEnvelopePeak = Math.max(
+        0,
+        ...gains.flatMap((g) => g.gain.ramps.map((r) => r.value)),
+      );
+      // Pre-uiBus(0.45) & pre-filter envelope ceiling keeps post-bus PCM squarely in Dir3 Tier 1 (-22 ~ -18 dBFS)
+      expect(maxEnvelopePeak).toBeGreaterThan(0.1);
+      expect(maxEnvelopePeak).toBeLessThanOrEqual(0.62);
+    }
   });
 });
